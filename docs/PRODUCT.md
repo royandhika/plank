@@ -205,6 +205,25 @@ Rows show the task ID, title, project name, and assignee initials where relevant
 
 ---
 
+### Timeline — cross-project Gantt
+
+![Cross-project Timeline with 4-week window, grouped by project, with scheduled bars and unscheduled tray](screens/19-timeline.png)
+
+**What you see.** A cross-project **Timeline** view (sidebar → **Timeline**), Gantt-style:
+
+- Toolbar: `‹ Today ›`, **Range** (`2 / 4 / 6 / 8 weeks`), **Group** (`Project / Person`), **Person** (`Everyone / Me / Unassigned / <user>`), **Project** (`All projects / <project>`), plus **Hide done** and **Overdue** toggles.
+- Range label: `2026-11-29 → 2026-12-26 · 14 scheduled · 25 unscheduled` — tasks with a start and/or due date that overlap the window, vs tasks with neither date.
+- Header: day columns (`SU 29, MO 30, TU 1 Dec, WE 2 …`), weekends shaded, today (`SU 6`) highlighted with a vertical accent line.
+- Groups: `OpenBoard App`, `Personal Website`, `Home Renovation` (5 groups total in the capture), each with project icon, color dot, and task count.
+- Bars: span `start_date || due_date → due_date || start_date` (single-day = pill). Color = project color. `done` is faded + strikethrough, `overdue` gets a red ring, bars cut at the window edge get square caps. Labels show assignee circle (`AD`, `BO`, `–`), ID (`OB-2`, `WEB-1`, `HOME-1`), and truncated title.
+- Bottom tray: **Unscheduled · 25 (no start / due date)** — e.g. `OB-17 Backlog page`, `WEB-2 Newsletter sign-up form` — click to open and set dates in Details.
+
+**What to notice.** Timeline is global: it reads all non-archived tasks, not just the current project. The **Person** filter is the “look at another user’s timeline” control — `Everyone` by default, pick `Bob` to see only Bob’s bars across all projects. `Group: Person` stacks people vertically to compare load. Filters combine (`Project + Person + Hide done + Overdue`). Prefs persist per browser in `localStorage ob-timeline` (`days, anchor, groupBy, assignee, projectFilter, hideDone, overdueOnly`); nav (`view=timeline`) persists in `ob-nav`. No backend change — it uses `GET /api/state` fields only.
+
+**How to use it.** Click **Timeline** in the sidebar. Use `Range` and `‹ ›` to move the window, `Today` to recenter (today at ~25% from left). Pick **Person** to focus on one teammate, **Group** to regroup, click any row/bar to open the inspector (scroll position is preserved across the 3s `rev` refresh). Set dates in Details to move tasks from Unscheduled onto the bars.
+
+---
+
 ### Search palette and qualifiers
 
 ![Search palette with assignee:bob query and one grouped result](screens/10-search.png)
@@ -458,7 +477,14 @@ postJson(setup ? '/auth/register' : '/auth/login', body)
 
 - `401` on `GET /api/me` during a fresh unauthenticated boot is **expected**; it is how the SPA discovers that it should show setup or login.
 - `GET /api/export` showing `net::ERR_ABORTED` is **expected** when the click starts an attachment download; the navigation is intentionally aborted by the browser.
-- No unexpected console errors were observed in the logged-in board, list, panel, search, filter, overview, modules, labels, archive, or users flows.
+- No unexpected console errors were observed in the logged-in board, list, panel, search, filter, overview, modules, labels, archive, timeline, or users flows.
+
+### Post-QA addition: Timeline (cross-project Gantt)
+
+Added after the 21-check QA pass. Verified with a fresh headless-Chromium capture against sample data plus 12 patched tasks (start/due Dec 2026, mixed assignees):
+
+- `GET /api/state` returns `start_date/due_date/assignee_id` for bars; `node --check` clean; `bash test.sh` still `ALL PASS` (no backend change).
+- Screenshot `screens/19-timeline.png` (1440×900): 5 groups, 14 scheduled in `2026-11-29 → 2026-12-26`, 25 unscheduled, toolbar + today line + weekend shading + unscheduled tray all render, zero page errors.
 
 ### Known limitations
 
@@ -469,7 +495,7 @@ postJson(setup ? '/auth/register' : '/auth/login', body)
 - **No per-project permissions or sharing.** One workspace, one member role plus the bootstrap admin.
 - **No realtime sockets.** Sync is the 3-second revision poll.
 - **No SSO/OAuth, no mobile apps, no user deletion** (disable instead).
-- **Browser-local settings.** Theme, accent, and filters are not server-synced and are not part of exports/backups.
+- **Browser-local settings.** Theme, accent, filters, timeline prefs, and nav are not server-synced and are not part of exports/backups.
 
 ---
 
@@ -483,7 +509,8 @@ The following are explicitly out of scope for v2.1 (SPEC §7, plus the v1 non-go
 - API tokens and a CLI.
 - SSO / OAuth.
 - Per-project sharing, invitations, and multiple teams or roles.
-- Estimates, true subtasks (use Markdown `- [ ]` checklists), attachments (paste links instead), dependencies, recurrence, custom fields, and Gantt.
+- Estimates, true subtasks (use Markdown `- [ ]` checklists), attachments (paste links instead), dependencies, recurrence, and custom fields.
+- Calendar month grid and drag-to-reschedule on Timeline (v1 is read + click; dates edited in Details).
 - Realtime sockets.
 - Email or push notifications for watchers.
 - Postgres.
