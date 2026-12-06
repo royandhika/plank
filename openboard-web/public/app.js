@@ -33,6 +33,16 @@ const COLOR_TOKENS = {
   orange: '#E6A23C', pink: '#F25BA0', purple: '#A855F7', red: '#D0453A',
   yellow: '#EAB308', lime: '#84CC16', emerald: '#10B981', fuchsia: '#D946EF', rose: '#F43F5E', slate: '#64748B',
 };
+// Label palette: deliberately larger than the accent picker (15) so labels can
+// stay distinct across a project. Must stay hex-only — backend stores #RRGGBB.
+const LABEL_COLORS = [
+  '#D0453A', '#EF4444', '#B91C1C', '#F43F5E',
+  '#F25BA0', '#EC4899', '#D946EF', '#A855F7', '#7C3AED', '#6E5BF0',
+  '#E6A23C', '#F97316', '#EA580C', '#9A3412',
+  '#EAB308', '#FBBF24', '#CA8A04', '#84CC16', '#A3E635', '#4D7C0F', '#34C759', '#4ADE80', '#15803D', '#10B981',
+  '#00ADE6', '#22D3EE', '#0EA5E9', '#3D8BF2', '#60A5FA', '#1D4ED8', '#5FD3C6', '#0D9488', '#0E7490',
+  '#64748B', '#475569', '#8E8E93',
+];
 const STATUS_COLORS = { backlog: '#A0A0A6', todo: '#3D8BF2', doing: '#E6A23C', done: '#34C759' };
 const ICON_EMOJI = {
   folder: '📁', hammer: '🔨', globe: '🌐', briefcase: '💼', house: '🏠', wrench: '🔧',
@@ -751,7 +761,12 @@ function renderModules(content) {
   content.appendChild(row);
 
   const grid = el('div', 'module-grid');
-  for (const m of modulesOf(p.id)) {
+  const allModules = modulesOf(p.id);
+  if (!allModules.length) {
+    emptyState(content, 'No modules yet', 'Create the first module to group work items.');
+    return;
+  }
+  for (const m of allModules) {
     const card = el('div', 'module-card');
     card.onclick = () => { S.filters.module = m.id; S.view = 'board'; render(); };
     card.appendChild(el('h3', null, m.name));
@@ -777,8 +792,16 @@ function renderLabels(content) {
   row.appendChild(add);
   content.appendChild(row);
 
-  const list = el('div');
-  for (const l of labelsOf(p.id)) {
+  const GEAR_SVG = '<span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.5a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.5h4l.4-2.5a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg></span>';
+  const TRASH_SVG = '<span class="icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.7 12a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9l.7-12"/><path d="M10 11v6M14 11v6"/></svg></span>';
+
+  const allLabels = labelsOf(p.id);
+  if (!allLabels.length) {
+    emptyState(content, 'No labels yet', 'Create the first label to organize work items.');
+    return;
+  }
+  const list = el('div', 'labels-list');
+  for (const l of allLabels) {
     const item = el('div', 'label-row');
     const dot = el('span', 'label-dot');
     dot.style.background = l.color;
@@ -786,33 +809,59 @@ function renderLabels(content) {
     item.appendChild(el('span', 'label-name', l.name));
     const tasks = tasksOf(p.id).filter(t => (t.label_ids || []).includes(l.id));
     item.appendChild(el('span', 'label-count', `${tasks.length} items`));
-    const rename = el('button', 'icon-btn', 'Edit');
-    rename.title = 'Rename';
-    rename.onclick = async () => {
-      const name = prompt('Label name', l.name);
-      if (name && name !== l.name) {
-        try { await api(`/labels/${l.id}`, { method: 'PATCH', body: { name } }); await refresh(); }
-        catch (err) { fail(err); }
-      }
-    };
-    const color = document.createElement('input');
-    color.type = 'color'; color.value = l.color;
-    color.style.cssText = 'width:26px;height:26px;border:none;background:none;cursor:pointer;padding:0;';
-    color.onchange = async () => {
-      try { await api(`/labels/${l.id}`, { method: 'PATCH', body: { color: color.value } }); await refresh(); }
-      catch (err) { fail(err); }
-    };
-    const del = el('button', 'icon-btn danger-btn', 'Delete');
+    const actions = el('div', 'label-actions');
+    const settings = document.createElement('button');
+    settings.className = 'icon-btn';
+    settings.title = `Edit '${l.name}' (name and color)`;
+    settings.setAttribute('aria-label', `Edit label ${l.name}`);
+    settings.innerHTML = GEAR_SVG;
+    settings.onclick = () => openEditLabel(l.id);
+    const del = document.createElement('button');
+    del.className = 'icon-btn danger-btn';
     del.title = 'Delete label';
+    del.setAttribute('aria-label', `Delete label ${l.name}`);
+    del.innerHTML = TRASH_SVG;
     del.onclick = async () => {
       if (!confirm(`Delete label '${l.name}' from its items?`)) return;
       try { await api(`/labels/${l.id}`, { method: 'DELETE' }); await refresh(); }
       catch (err) { fail(err); }
     };
-    item.append(rename, color, del);
+    actions.append(settings, del);
+    item.appendChild(actions);
     list.appendChild(item);
   }
   content.appendChild(list);
+}
+
+function openEditLabel(lid) {
+  const l = labelById(lid);
+  if (!l) return;
+  modal(`
+    <h2>Edit label</h2>
+    <div class="form-row"><label>Name</label><input type="text" id="lb-edit-name" maxlength="60"></div>
+    <div class="form-row"><label>Color</label><div class="color-swatches wrap" id="lb-edit-colors"></div></div>
+    <div class="modal-actions">
+      <button class="ghost-btn" id="m-cancel">Cancel</button>
+      <button class="primary-btn" id="m-save">Save</button>
+    </div>`);
+  const nameInput = $('#lb-edit-name');
+  nameInput.value = l.name;
+  const getColor = labelColorSwatches($('#lb-edit-colors'), l.color);
+  const submit = async () => {
+    const name = nameInput.value.trim();
+    if (!name) { toast('A name is required.', true); return; }
+    try {
+      await api(`/labels/${l.id}`, { method: 'PATCH', body: { name, color: getColor() } });
+      closeModal();
+      await refresh();
+      toast('Label saved.');
+    } catch (err) { fail(err); }
+  };
+  $('#m-save').onclick = submit;
+  $('#m-cancel').onclick = closeModal;
+  nameInput.focus();
+  nameInput.select();
+  nameInput.onkeydown = e => { if (e.key === 'Enter') submit(); };
 }
 
 // ---------- home & archive ----------
@@ -1082,20 +1131,22 @@ function renderTimeline(content) {
 
   for (const g of groups) {
     const gh = el('div', 'tl-group');
+    const glab = el('div', 'tl-group-label');
     if (tl.groupBy === 'assignee') {
-      gh.appendChild(assigneeBadge({ assignee_id: g.user ? g.user.id : null }));
-      gh.appendChild(el('span', 'tl-group-name', g.label + (g.user ? ` (@${g.user.username})` : '')));
+      glab.appendChild(assigneeBadge({ assignee_id: g.user ? g.user.id : null }));
+      glab.appendChild(el('span', 'tl-group-name', g.label + (g.user ? ` (@${g.user.username})` : '')));
     } else {
       const p = g.project;
-      gh.appendChild(el('span', null, p ? projectIconOf(p) : '📁'));
-      gh.appendChild(el('span', 'tl-group-name', g.label));
+      glab.appendChild(el('span', null, p ? projectIconOf(p) : '📁'));
+      glab.appendChild(el('span', 'tl-group-name', g.label));
       if (p) {
         const dot = el('span', 'dot');
         dot.style.cssText = `width:8px;height:8px;border-radius:50%;background:${COLOR_TOKENS[p.color] || 'var(--accent)'}`;
-        gh.appendChild(dot);
+        glab.appendChild(dot);
       }
     }
-    gh.appendChild(el('span', 'label-count', `${g.items.length}`));
+    glab.appendChild(el('span', 'label-count', `${g.items.length}`));
+    gh.appendChild(glab);
     inner.appendChild(gh);
 
     for (const { t, r } of g.items) {
@@ -1609,6 +1660,31 @@ function colorSwatches(container, selected) {
   return () => color;
 }
 
+// Label colors are raw hex (not token names). Renders the expanded LABEL_COLORS
+// grid; if the label has a legacy custom hex, it is prepended so the current
+// value stays visible instead of appearing unselected.
+function labelColorSwatches(container, selectedHex) {
+  const norm = s => String(s || '').toUpperCase();
+  let color = norm(selectedHex) || LABEL_COLORS[0];
+  const inList = LABEL_COLORS.some(h => norm(h) === color);
+  const palette = inList ? LABEL_COLORS : [color, ...LABEL_COLORS];
+  // Guard: ignore non-hex legacy values, fall back to first swatch.
+  if (!/^#[0-9A-F]{6}$/.test(color)) color = LABEL_COLORS[0];
+  for (const hex of palette) {
+    const sw = el('button', 'swatch' + (norm(hex) === color ? ' on' : ''));
+    sw.style.background = hex;
+    sw.title = hex;
+    sw.setAttribute('aria-label', `Label color ${hex}`);
+    sw.onclick = () => {
+      color = hex;
+      container.querySelectorAll('.swatch').forEach(s => s.classList.remove('on'));
+      sw.classList.add('on');
+    };
+    container.appendChild(sw);
+  }
+  return () => color;
+}
+
 function openNewTask(laneId) {
   const p = project();
   if (!p) return;
@@ -1820,17 +1896,16 @@ function openNewLabel() {
   if (!p) return;
   modal(`
     <h2>New label</h2>
-    <div class="form-2col">
-      <div class="form-row"><label>Name</label><input type="text" id="lb-name" placeholder="Bug"></div>
-      <div class="form-row"><label>Color</label><input type="color" id="lb-color" value="#D0453A" style="height:38px"></div>
-    </div>
+    <div class="form-row"><label>Name</label><input type="text" id="lb-name" placeholder="Bug"></div>
+    <div class="form-row"><label>Color</label><div class="color-swatches wrap" id="lb-colors"></div></div>
     <div class="modal-actions">
       <button class="ghost-btn" id="m-cancel">Cancel</button>
       <button class="primary-btn" id="m-create">Create</button>
     </div>`);
+  const getColor = labelColorSwatches($('#lb-colors'), '#D0453A');
   const submit = async () => {
     try {
-      await api('/labels', { method: 'POST', body: { project_id: p.id, name: $('#lb-name').value, color: $('#lb-color').value } });
+      await api('/labels', { method: 'POST', body: { project_id: p.id, name: $('#lb-name').value, color: getColor() } });
       closeModal(); await refresh();
     } catch (err) { fail(err); }
   };
@@ -2268,6 +2343,19 @@ function bindEvents() {
   const bsh = $('#btn-shortcuts');
   if (bsh) bsh.onclick = openShortcuts;
   $('#btn-close-panel').onclick = closePanel;
+  // Clicking anywhere outside the open task panel (and outside a task card)
+  // closes it — the panel is an overlay, it never squeezes the page.
+  document.addEventListener('click', e => {
+    const panel = $('#task-panel');
+    if (!panel || !panel.classList.contains('open')) return;
+    if (panel.contains(e.target)) return;
+    const t = e.target && e.target.closest ? e.target.closest('#modal-overlay, #search-overlay, .toast') : null;
+    if (t) return;
+    // Task openers handle themselves (open / switch instead of close).
+    const opener = e.target && e.target.closest ? e.target.closest('.card, .tl-row, .mini-task, .palette-item, .list-table tbody tr') : null;
+    if (opener) return;
+    closePanel();
+  });
   $('#search-input').addEventListener('input', onSearchInput);
   $('#search-overlay').addEventListener('click', e => { if (e.target.id === 'search-overlay') closeSearch(); });
   $('#modal-overlay').addEventListener('click', e => { if (e.target.id === 'modal-overlay') closeModal(); });

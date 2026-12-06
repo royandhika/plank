@@ -113,11 +113,14 @@ input, select, textarea { font: inherit; color: inherit; }
 }
 
 .task-panel {
-  width: 340px; min-width: 0; flex-shrink: 0;
+  position: fixed;
+  top: 0; right: 0; bottom: 0;
+  width: 380px; max-width: min(380px, 92vw);
   background: var(--surface);
   border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
   display: none; flex-direction: column;
-  z-index: 4;
+  z-index: 45;
 }
 .task-panel.open { display: flex; }
 
@@ -397,9 +400,10 @@ input, select, textarea { font: inherit; color: inherit; }
 .label-row { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .label-row:last-child { border-bottom: none; }
 .label-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
-.label-name { font-weight: 500; font-size: 14px; }
-.label-row .icon-btn { width: auto; padding: 0 10px; font-size: 12px; height: 32px; gap: 6px; }
-.label-count { color: var(--text-2); font-size: 12px; font-weight: 500; line-height: 1.4; margin-left: auto; }
+.label-name { font-weight: 500; font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.labels-list { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); overflow: hidden; }
+.label-actions { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.label-count { color: var(--text-2); font-size: 12px; font-weight: 500; line-height: 1.4; flex-shrink: 0; }
 .toolbar-row { display: flex; gap: 8px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
 .ghost-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -543,11 +547,12 @@ input, select, textarea { font: inherit; color: inherit; }
 .modal h2 { font-size: 14px; font-weight: 600; line-height: 1.4; }
 .form-row { display: flex; flex-direction: column; gap: 5px; }
 .form-row > label { font-size: 14px; color: var(--text-2); font-weight: 500; margin-bottom: 4px; display: block; }
-.form-row input[type="text"], .form-row input[type="password"], .form-row input[type="date"], .form-row select, .form-row textarea {
+.form-row input[type="text"], .form-row input[type="password"], .form-row input[type="date"], .form-row input[type="color"], .form-row select, .form-row textarea {
   border: 1px solid var(--line-strong); border-radius: 6px;
   background: var(--surface); padding: 8px 12px; font-size: 14px;
   box-shadow: var(--shadow); width: 100%;
 }
+.form-row input[type="color"] { height: 38px; padding: 4px; cursor: pointer; }
 .form-row input:focus, .form-row select:focus, .form-row textarea:focus { outline: none; border-color: var(--primary-500); box-shadow: 0 0 0 1px var(--primary-500); }
 .form-row .field-error { font-size: 12px; font-weight: 500; line-height: 1.4; color: #C0392B; margin-top: 4px; }
 .dark .form-row .field-error { color: #F87171; }
@@ -555,6 +560,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .color-swatches { display: flex; gap: 6px; }
 .swatch { flex: 1 1 0; min-width: 0; height: 26px; border-radius: 6px; border: 2px solid transparent; cursor: pointer; padding: 0; }
 .swatch.on { border-color: var(--text); box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text-3); }
+.color-swatches.wrap { flex-wrap: wrap; gap: 8px; }
+.color-swatches.wrap .swatch { flex: none; width: 28px; height: 28px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; margin-top: 4px; border-top: 1px solid var(--line); }
 .shortcut-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .shortcut-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -758,13 +765,20 @@ input, select, textarea { font: inherit; color: inherit; }
 .tl-mday { font-size: 13px; font-weight: 600; line-height: 1.4; }
 .tl-month { font-size: 10px; line-height: 1.4; color: var(--accent); font-weight: 700; }
 .tl-group {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 12px; font-weight: 600; font-size: 13px; line-height: 1.4;
+  display: flex;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
-  position: sticky; left: 0; z-index: 1;
 }
-.tl-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-group-label {
+  width: 250px; min-width: 250px; max-width: 250px;
+  position: sticky; left: 0; z-index: 2;
+  background: var(--surface);
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; font-weight: 600; font-size: 13px; line-height: 1.4;
+  border-right: 1px solid var(--line);
+  box-sizing: border-box;
+}
+.tl-group-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
 .tl-row {
   display: flex; border-bottom: 1px solid var(--line);
   cursor: pointer; background: var(--surface-2);
