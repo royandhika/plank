@@ -42,13 +42,11 @@ function accentEntries() {
 }
 // Label palette: deliberately larger than the accent picker (15) so labels can
 // stay distinct across a project. Must stay hex-only — backend stores #RRGGBB.
+// Sorted in rainbow hue order (bright → dark within each hue), neutrals last.
 const LABEL_COLORS = [
-  '#D0453A', '#EF4444', '#B91C1C', '#F43F5E',
-  '#F25BA0', '#EC4899', '#D946EF', '#A855F7', '#7C3AED', '#6E5BF0',
-  '#E6A23C', '#F97316', '#EA580C', '#9A3412',
-  '#EAB308', '#FBBF24', '#CA8A04', '#84CC16', '#A3E635', '#4D7C0F', '#34C759', '#4ADE80', '#15803D', '#10B981',
-  '#00ADE6', '#22D3EE', '#0EA5E9', '#3D8BF2', '#60A5FA', '#1D4ED8', '#5FD3C6', '#0D9488', '#0E7490',
-  '#64748B', '#475569', '#8E8E93',
+  '#EF4444', '#B91C1C', '#D0453A', '#9A3412', '#EA580C', '#F97316', '#E6A23C', '#CA8A04', '#FBBF24', '#EAB308', '#A3E635', '#84CC16',
+  '#4D7C0F', '#34C759', '#4ADE80', '#15803D', '#10B981', '#5FD3C6', '#0D9488', '#22D3EE', '#0E7490', '#00ADE6', '#0EA5E9', '#60A5FA',
+  '#3D8BF2', '#1D4ED8', '#6E5BF0', '#7C3AED', '#A855F7', '#D946EF', '#EC4899', '#F25BA0', '#F43F5E', '#64748B', '#475569', '#8E8E93',
 ];
 const STATUS_COLORS = { backlog: '#A0A0A6', todo: '#3D8BF2', doing: '#E6A23C', done: '#34C759' };
 const ICON_EMOJI = {
