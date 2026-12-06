@@ -1,0 +1,16 @@
+# Upstream OpenBoard clone (Swift/Rust Mac app) — reference only, not my version
+/openboard/
+
+# Runtime data (SQLite + backups) — recreated on boot
+openboard-web/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Deps / OS / editor
+node_modules/
+npm-debug.log
+.DS_Store
+dist/
+build/

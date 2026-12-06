@@ -1,0 +1,18 @@
+services:
+  myboard:
+    build: ./openboard-web
+    image: myboard:latest
+    container_name: myboard
+    ports:
+      - "${PORT:-4173}:4173"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 4173
+      OPENBOARD_DATA: /data
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+    volumes:
+      - myboard-data:/data
+    restart: unless-stopped
+
+volumes:
+  myboard-data:

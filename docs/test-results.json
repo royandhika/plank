@@ -1,0 +1,107 @@
+[
+  {
+    "feature": "First-run setup view",
+    "pass": true,
+    "notes": "Temp bare-metal server at :4183 with a fresh OPENBOARD_STORE rendered the “Set up MyBoard” card (username, display name, password) at 1440x900. Screenshot: 01-setup.png. Temp server killed afterward; Docker volume untouched."
+  },
+  {
+    "feature": "Login view (logged out)",
+    "pass": true,
+    "notes": "Fresh incognito context on Docker app :4173 rendered the “Sign in” card with username/password and welcome-back copy, no app shell leak. Screenshot: 02-login.png."
+  },
+  {
+    "feature": "BUG: UI login and first-run setup submit to /api/api/auth/* and fail",
+    "pass": false,
+    "notes": "Critical. postJson() in openboard-web/public/app.js prepends '/api' (line ~99), but renderAuth passes paths that already start with '/api' (line ~1672: '/api/auth/register' / '/api/auth/login'). Result: POST /api/api/auth/register or /api/api/auth/login -> 401 {error:'Login required.'}; form shows “Login required.” and no session is created. Repro: open a fresh server -> fill setup (or open normal server -> fill Sign in with admin/password123) -> click Create admin account / Sign in. Network shows 401 on /api/api/auth/*; error text “Login required.”. Impact: no user can log in or finish setup through the UI. Sessions were injected via the working API (curl/requests) for these screenshots. Fix: call postJson('/auth/login') and '/auth/register', or stop prepending /api inside postJson."
+  },
+  {
+    "feature": "Admin session / shell boot",
+    "pass": true,
+    "notes": "API-issued mb_session cookie booted the admin UI: 5 sample projects in sidebar, Home, Archive, Users, Import/Export, Search and New item controls. This verifies the rest of the app independently of the broken auth form."
+  },
+  {
+    "feature": "Board / kanban",
+    "pass": true,
+    "notes": "OpenBoard App board rendered 5 lanes and 22 cards (56 tasks exist across 5 projects). OB-12 “Smooth drop animation on the board” shows Bob's assignee circle (BO), start–due line “2026-11-28 – 2026-12-02” with overdue styling, label/module chips, and 👁 2 watcher count. Screenshot: 03-board.png."
+  },
+  {
+    "feature": "Appearance: light mode",
+    "pass": true,
+    "notes": "Default/system light rendering captured on the board, list, inspectors, overview, modules, labels, archive and users views (03-board.png etc.). Theme control at bottom-left is functional."
+  },
+  {
+    "feature": "Appearance: dark mode",
+    "pass": true,
+    "notes": "Theme button cycled system -> dark; body.dark applied and sidebar/board/cards/panel recolored. Screenshot: 04-board-dark.png. Cycling once more returned to light."
+  },
+  {
+    "feature": "List view",
+    "pass": true,
+    "notes": "List tab rendered all 22 project tasks as a table with ID, Title, Owner, Lane, Type, Priority, Start, Due and Labels. OB-12 is present with Bob owner badge and 2026-11-28 / 2026-12-02 dates. Screenshot: 05-list.png."
+  },
+  {
+    "feature": "Task inspector · Details",
+    "pass": true,
+    "notes": "Clicking OB-12 opened the inspector. Editable title, Lane=In Progress, Priority=High, Type=Improvement, Module=Board, Assignee=Bob (@bob), Start date 2026-11-28, Due date 2026-12-02, Watching on with “2 watchers”, label toggles (Feature/Bug/Design/Rust/Docs), notes editor, Archive/Delete actions. Screenshot: 06-inspector-details.png."
+  },
+  {
+    "feature": "Task inspector · Comments",
+    "pass": true,
+    "notes": "Comments tab label showed “Comments (2)”; thread had Admin (@admin) “Kicking this off…” and Bob (@bob) “Got it. I will profile requestAnimationFrame…”, both markdown-rendered, plus composer with Post button. Screenshot: 07-inspector-comments.png."
+  },
+  {
+    "feature": "Task inspector · History",
+    "pass": true,
+    "notes": "History tab showed 3 change entries with timestamps: assignee “– → Bob”, start date “– → 2026-11-28”, due date “2026-11-18 → 2026-12-02”. Screenshot: 08-inspector-history.png."
+  },
+  {
+    "feature": "Home (Bob): Assigned to me + Watching",
+    "pass": true,
+    "notes": "Signed in as bob via API session; Home showed “Assigned to me · 1” and “Watching · 1”, both containing OB-12, plus Overdue (19), Due this week (empty) and In progress (10) groups across all projects. Screenshot: 09-home.png."
+  },
+  {
+    "feature": "Search palette",
+    "pass": true,
+    "notes": "⌘K search opened; typing “assignee:bob” produced 1 grouped result under “OPENBOARD APP · OB” with OB-12, title, Bob badge and lane “In Progress”. Screenshot: 10-search.png."
+  },
+  {
+    "feature": "Filter bar",
+    "pass": true,
+    "notes": "Set Assignee=Bob, enabled 👁 Watching and ⏱ Overdue; board filtered to exactly the single OB-12 card (Bob assigned + watched by admin + past due) and both toggles showed active state. Filters cleared after test. Screenshot: 11-filters.png."
+  },
+  {
+    "feature": "Project overview",
+    "pass": true,
+    "notes": "Overview showed Progress 7/22, In progress 4, Overdue 7, Due this week 0, By-assignee breakdown (Admin 0, Bob 1, Unassigned 21) and label progress (Feature 3/11, Bug 0/1, Design 1/7, Rust 2/5, Docs 1/2). Screenshot: 12-overview.png."
+  },
+  {
+    "feature": "Modules view",
+    "pass": true,
+    "notes": "Modules tab rendered 3 module cards (Board 1/6, Data 2/6, Polish 1/2) with descriptions, progress bars and click-to-filter hint. Screenshot: 13-modules.png."
+  },
+  {
+    "feature": "Labels view",
+    "pass": true,
+    "notes": "Labels tab rendered 5 project labels (Feature 11, Bug 1, Design 7, Rust 5, Docs 2 items) with color dots, item counts, rename/color/delete controls, plus New label. Screenshot: 13b-labels.png."
+  },
+  {
+    "feature": "Archive view",
+    "pass": true,
+    "notes": "Archived one sample task via API (BLOG-1 “Move posts to the new site”); Archive view listed it with project label and working Restore button. Screenshot: 14-archive.png."
+  },
+  {
+    "feature": "Users admin panel",
+    "pass": true,
+    "notes": "Admin Users view listed admin (admin badge) and bob, plus Add-a-user form (username/display name/password/Create user), Save name, Disable and Reset password controls. Screenshot: 15-users-admin.png."
+  },
+  {
+    "feature": "Export / import",
+    "pass": true,
+    "notes": "UI Export triggered a real download of openboard-export.json (format openboard v9, 5 projects, 56 tasks, 2 comments, watchers, users, history). No export dialog exists — it is a direct download — so 16-export.png shows the actual downloaded payload header/body. Import was exercised via API with samples/sample-data.json in replace mode: 5 projects / 56 tasks, 0 warnings; existing users kept."
+  },
+  {
+    "feature": "Console errors observed",
+    "pass": true,
+    "notes": "No pageerror/JS exceptions. Captured: (1) expected 401 on /api/me during fresh unauthenticated boot (setup + login screens); (2) 401 on /api/api/auth/register after setup submit — the auth bug above; (3) GET /api/export net::ERR_ABORTED — expected because the click starts an attachment download. No unexpected console errors in logged-in board/list/panel/search/filter/overview/modules/labels/archive/users flows."
+  }
+]

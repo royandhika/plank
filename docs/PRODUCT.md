@@ -1,0 +1,490 @@
+# MyBoard v2.1 — Product Document
+
+Audience: a new team member or evaluator who needs to understand what MyBoard is, how it behaves, and what has been verified.
+
+---
+
+## 1. What MyBoard is
+
+**One-liner:** MyBoard is a small, self-hosted team board — one workspace shared by the whole team, backed by one SQLite file and cookie sign-in.
+
+MyBoard v2.1 is a multi-user web service built on the OpenBoard web frontend. It is intentionally lean:
+
+- **Self-hosted, single team.** One server and one SQLite database. Every logged-in user sees the same projects and tasks. There is no per-project sharing or invitation model.
+- **Cookie authentication only.** Login creates an `HttpOnly`, `SameSite=Lax` cookie named `mb_session`. The first account created becomes `admin`; everyone else is a `member`.
+- **Zero npm dependencies, no build step.** The server uses Node's built-in SQLite and serves a plain HTML/CSS/JS frontend. Node.js 22.5 or newer is required.
+- **Keyboard-first and live across tabs.** `⌘K`/`Ctrl+K` search, `⌘N`/`Ctrl+N` new item, a 3-second revision poll, and full JSON export/import.
+
+> Naming note: the setup screen says **“Set up MyBoard”**, while the application chrome in the captured screenshots still carries the upstream **OpenBoard** name. These captures are from the MyBoard v2.1 build; the product is the same application described here.
+
+### How to run it
+
+From the repository root:
+
+```bash
+docker compose up -d --build
+```
+
+Open **http://localhost:4173**. The first visit shows the **Set up MyBoard** form. The first account you create becomes the `admin`.
+
+Useful Docker commands:
+
+```bash
+docker compose ps            # check status
+docker compose logs -f       # follow logs
+docker compose down          # stop; data is kept
+docker compose down -v       # stop and delete the data volume (irreversible)
+PORT=4183 docker compose up -d   # change host port; container still listens on 4173
+```
+
+Data lives in the `myboard-data` Docker volume (`/data/openboard.sqlite` plus `/data/backups/`). A bare-metal run is also supported:
+
+```bash
+cd openboard-web
+npm start        # http://127.0.0.1:4173
+```
+
+Environment variables: `PORT` (default `4173`), `HOST` (default `127.0.0.1`; use `0.0.0.0` for LAN access), `OPENBOARD_STORE` (full SQLite path), `OPENBOARD_DATA` (data directory), and `COOKIE_SECURE=1` (adds `Secure` to the session cookie behind HTTPS).
+
+---
+
+## 2. Roles and sharing model
+
+MyBoard has **one workspace and one sharing scope**: every non-disabled user can see and edit every project and task. There are no private projects, project memberships, or per-project invites in v1.
+
+| Concept | Behavior |
+|---|---|
+| **First account** | Created through first-run setup (`POST /api/auth/register`, allowed only while there are zero users). It becomes `admin`. |
+| **Member** | Everyone the admin adds. Members can create, edit, assign, comment on, archive, and restore anything in the shared workspace. |
+| **Admin** | Everything a member can do, plus the **Users** view: list users, create users, change display names, reset passwords, disable users. |
+| **Disabled user** | Cannot log in. The user row is retained so existing tasks and comments keep attribution; the UI appends `(disabled)` where the user is shown. Users are disabled, not deleted. |
+| **Sessions** | Server-side rows, 30-day sliding expiry, revocable by logout. Cookie is `HttpOnly`, `SameSite=Lax`, and optionally `Secure`. |
+| **Sharing** | Whole workspace only. No per-project permissions, multiple teams, SSO, or API tokens in v1. |
+
+The admin-only **Users** entry appears in the sidebar only when the signed-in user has `is_admin`.
+
+---
+
+## 3. Feature tour
+
+### Setup — first run
+
+![First-run setup card, “Set up MyBoard”](screens/01-setup.png)
+
+**What you see.** A centered **“Set up MyBoard”** card on an empty board background: Username, Display name, Password, and a **Create admin account** button. Placeholder examples are `e.g. ana`, `e.g. Ana Silva`, and “At least 8 characters”.
+
+**What to notice.** This screen appears only when the server has zero users. It is an SPA view, not a separate server-rendered `/setup` route.
+
+**How to use it.** Fill all three fields and click **Create admin account**. The account is created as `admin` and signed in immediately. Usernames are stored lowercase and must match `^[a-z0-9._-]{2,20}$`; passwords require at least 8 characters.
+
+---
+
+### Login — signed out
+
+![Sign in card with username and password](screens/02-login.png)
+
+**What you see.** A centered **Sign in** card with “Welcome back. Sign in to your team board.”, Username, Password, and a **Sign in** button. No sidebar or app shell is exposed while signed out.
+
+**What to notice.** Setup and login are separate SPA states chosen from the public `GET /api/health` user count (`users: 0` → setup, otherwise login).
+
+**How to use it.** Enter your username and password, then click **Sign in**. On success the session cookie is set and the app boots into **Home**. Admins add additional accounts from **Users**; there is no open registration after the first user.
+
+---
+
+### Board — kanban
+
+![Board with five lanes, cards, assignee circles, dates, and watcher counts](screens/03-board.png)
+
+**What you see.** The project workspace with a left sidebar of projects, a top navigation row — **Overview · Board · List · Modules · Labels** — and the filter row **Assignee / 👁 Watching / ⏱ Overdue**. The board shows five lanes: **Backlog, To Do, In Progress, Review, Done**, each with a task count and an **＋ Add item** control.
+
+Cards show a type icon, task ID and priority bars, title, colored label and module chips. On task **OB-12 “Smooth drop animation on the board”** you can see:
+
+- **Assignee circle** `BO` (initials from the display name; hover target carries `display_name (@username)`).
+- **Start–due line** `2026-11-28 – 2026-12-02`, styled as overdue because the due date has passed and the task is not done.
+- **Watcher eye count** `👁 2`.
+
+**What to notice.** Cards without an assignee show a grey `–`. A card with only one of start/due still shows the available date. Archived tasks do not appear on the board.
+
+**How to use it.** Drag cards between lanes or within a lane to reorder; the drop is persisted through the reorder API. Click a card to open the three-tab inspector. Use **＋ Add item** in a lane, or `⌘N` / `Ctrl+N`, to create a task. Use the top tabs to switch to List, Modules, Labels, or Overview.
+
+---
+
+### Dark mode
+
+![Board in dark appearance](screens/04-board-dark.png)
+
+**What you see.** The same board with a dark body, sidebar, lane backgrounds, and card surfaces. Chips, overdue dates, the assignee circle, and watcher count keep their contrast.
+
+**What to notice.** The theme control is the small button at the bottom-left of the sidebar. It cycles **system → dark → light**; the `body.dark` class is applied and the setting is stored per browser.
+
+**How to use it.** Click the theme control until you reach the appearance you want. Settings live in `localStorage` (`ob-dark`), not on the server, so each browser/device keeps its own theme.
+
+---
+
+### List view
+
+![Task table with ID, title, owner, lane, type, priority, start, due, labels](screens/05-list.png)
+
+**What you see.** A table of the project's tasks with columns **ID, Title, Owner, Lane, Type, Priority, Start, Due, Labels**. Owner is shown as the same initials circle used on cards; dates are split into Start and Due columns; labels render as colored chips.
+
+**What to notice.** The List view uses the same filter row as the board. OB-12 is present with Bob's `BO` owner badge and `2026-11-28` / `2026-12-02` dates. Rows are a compact alternative to the kanban for scanning.
+
+**How to use it.** Click the **List** tab. Use **Assignee**, **Watching**, and **Overdue** filters to narrow the table. Click a row/task to open the inspector.
+
+---
+
+### Task inspector — Details
+
+![Inspector Details tab for task OB-12](screens/06-inspector-details.png)
+
+**What you see.** A right-hand panel with three tabs: **Details**, **Comments (2)**, and **History**. Details contains:
+
+- Editable title.
+- **Lane** (In Progress), **Priority** (High), **Type** (Improvement), **Module** (Board).
+- **Assignee** (`Bob (@bob)`), **Start date** (`11/28/2026`), **Due date** (`12/02/2026`), each with a clear `×` control.
+- **Watching** toggle active with “2 watchers”.
+- Label toggles: **Feature, Bug, Design, Rust, Docs**.
+- Notes editor with **Edit / Preview** and Markdown rendering.
+- **Archive** and **Delete** actions at the bottom.
+
+**What to notice.** Assignee is a single user, not multiple. Clearing assignee, start date, or due date is explicit (`no_assignee`, `no_start`, `no_due`). Every edit is a `PATCH` that records history. `start_date` must be on or before `due_date`.
+
+**How to use it.** Click any card or list row. Change a field and it saves through the API. Toggle the eye to watch/unwatch. Use **Archive** to remove it from active views without deleting; use **Delete** only when permanent removal is intended. `Esc` closes the panel without yanking unsaved typing.
+
+---
+
+### Task inspector — Comments
+
+![Comments tab with two Markdown comments and composer](screens/07-inspector-comments.png)
+
+**What you see.** The **Comments (2)** tab with a flat chronological thread:
+
+- **Admin (@admin)** — “Kicking this off — I set the dates and assigned it to Bob. The card landing needs to feel instant.” Has **Edit** and **Delete** controls (own comment).
+- **Bob (@bob)** — a Markdown comment with inline code `requestAnimationFrame`. Shows **Delete** but no **Edit** because it is not the viewer's own comment; the admin can still delete it.
+- A composer reading “Write a comment… (⌘↵ to post)” with a **Post** button.
+
+**What to notice.** Comments are flat, with no threading, and are rendered with the same Markdown helper as task notes. Authors can edit their own comment within **15 minutes**; the server enforces the window even if the client hides the button. Authors and admins can delete a comment. Commenting auto-watches the task.
+
+**How to use it.** Open a task → **Comments** → type Markdown → **Post** or `⌘Enter` / `Ctrl+Enter`. Edit your own recent comment with **Edit**. Comments are fetched lazily when the tab is opened, not embedded in the main state payload.
+
+---
+
+### Task inspector — History
+
+![History tab showing assignee, start date, and due date changes](screens/08-inspector-history.png)
+
+**What you see.** The **History** tab with timestamped change entries:
+
+- `assignee  – → Bob`
+- `start date  – → 2026-11-28`
+- `due date  2026-11-18 → 2026-12-02`
+
+**What to notice.** Task field changes are recorded with old and new values. Title and notes edits are folded into one entry per minute to avoid noise. Watch toggles do **not** appear in history.
+
+**How to use it.** Open a task → **History** to audit changes. This is the audit trail for assignments, dates, status, labels, modules, priority, type, and other tracked fields.
+
+---
+
+### Home — Assigned to me / Watching
+
+![Home for Bob with Assigned to me, Watching, Overdue, Due this week, In progress](screens/09-home.png)
+
+**What you see.** A cross-project **Home** view for Bob:
+
+- **Assigned to me · 1** — OB-12.
+- **Watching · 1** — OB-12.
+- **Overdue · 19** across projects, with `…and 11 more`.
+- **Due this week** — empty, with “Nothing here — nice.”
+- **In progress · 10** across projects, with `…and 2 more`.
+
+Rows show the task ID, title, project name, and assignee initials where relevant.
+
+**What to notice.** Home aggregates every project, not just the current one. “Assigned to me” and “Watching” sit above the global health groups. Watching reflects the watcher table, including auto-watches from creating, being assigned, or commenting.
+
+**How to use it.** Click **Home** in the sidebar or press `⌘0` / `Ctrl+0`. Click a task row to open its inspector. Use **Watching** on cards or in the inspector to control what appears in that section.
+
+---
+
+### Search palette and qualifiers
+
+![Search palette with assignee:bob query and one grouped result](screens/10-search.png)
+
+**What you see.** The centered search palette over a dimmed board. The query is `assignee:bob`, and the result group is **OPENBOARD APP · OB** containing **OB-12 Smooth drop animation on the board**, with Bob's `BO` badge and lane `In Progress`.
+
+**What to notice.** Search spans all projects. Qualifiers are parsed before word matching and removed from the remaining words:
+
+| Qualifier | Meaning |
+|---|---|
+| `assignee:me` | Tasks assigned to the signed-in user |
+| `assignee:<username>` | Tasks assigned to that user; unknown usernames yield empty results, not an error |
+| `is:watching` | Tasks the signed-in user watches |
+| `is:overdue` | Tasks with `due_date < today` and status not done |
+
+Remaining words use AND semantics: every word must match somewhere, and at least one word must match the task itself. Results are ranked (exact ID, ID prefix, title prefixes/contains, label, module, assignee, notes, comment, project), with open tasks ranked above done tasks.
+
+**How to use it.** Press `⌘K` / `Ctrl+K`, type a query or qualifier, and use **↑ / ↓** plus **Enter** to open a result. `Esc` closes the palette. Example: `is:overdue assignee:bob`, or `is:watching design`.
+
+---
+
+### Filters
+
+![Board filtered to one card with Assignee Bob, Watching, and Overdue active](screens/11-filters.png)
+
+**What you see.** The board narrowed to exactly one card — OB-12 — with **Assignee = Bob**, **👁 Watching** active, and **⏱ Overdue** active. Every other lane is empty but still visible with its **Add item** control.
+
+**What to notice.** Filters combine. OB-12 is assigned to Bob, watched by the signed-in admin, and past due, so it survives all three conditions. Filter state is persisted per browser in `localStorage` under `ob-filters`.
+
+**How to use it.** Use the filter row above the board/list. Choose an assignee from **All / Me / Unassigned / <user>**, then toggle **Watching** and **Overdue**. The same state applies to Board and List. Reset the assignee to **All** and turn the toggles off to clear the view.
+
+---
+
+### Project overview
+
+![Overview with progress, in-progress, overdue, due-this-week, by-assignee, and label progress](screens/12-overview.png)
+
+**What you see.** Project metrics:
+
+- **Progress** `7` with “7 of 22 done” and a progress bar.
+- **In progress** `4`.
+- **Overdue** `7`.
+- **Due this week** `0`.
+- **By assignee:** Admin `0`, Bob `1`, Unassigned `21`.
+- **Labels:** Feature `3/11 done`, Bug `0/1`, Design `1/7`, Rust `2/5`, Docs `1/2`.
+
+**What to notice.** The per-assignee breakdown is team-aware and sums to the board totals. Archived tasks are excluded. Label rows show completed/total rather than only totals.
+
+**How to use it.** Open a project → **Overview**. Use it as the project health snapshot; click through to Board/List for the underlying tasks.
+
+---
+
+### Modules
+
+![Three module cards with descriptions and progress](screens/13-modules.png)
+
+**What you see.** Three module cards for the project:
+
+- **Board** — “Kanban, lanes, drag and drop.” — `1/6 done · click to filter`.
+- **Data** — “Rust core, storage, export and import.” — `2/6 done · click to filter`.
+- **Polish** — “Settings, accessibility, and the small things.” — `1/2 done · click to filter`.
+
+Each card has a progress bar, and a **New module** button sits above the grid.
+
+**What to notice.** Modules group tasks into workstreams and are unique per project (case-insensitive). The “click to filter” hint means a module card narrows the task view to that module.
+
+**How to use it.** Open a project → **Modules**. Click a module card to filter; use **New module** to create one with a name and optional description. Modules can also be assigned from the task inspector.
+
+---
+
+### Labels
+
+![Five labels with color dots, item counts, and row controls](screens/13b-labels.png)
+
+**What you see.** Five project labels with color dots and item counts:
+
+- **Feature** — 11 items — blue
+- **Bug** — 1 item — red
+- **Design** — 7 items — pink
+- **Rust** — 5 items — orange
+- **Docs** — 2 items — teal
+
+Each row has edit (pencil) and delete (trash) controls, and a **New label** button sits above the list.
+
+**What to notice.** Labels are per project and must be unique within that project, case-insensitively. Label names can be renamed, colors changed, and labels removed. Card and inspector chips use the same colors.
+
+**How to use it.** Open a project → **Labels**. Create, rename, recolor, or delete labels here. Apply labels to tasks from the inspector's label toggles or when creating a task.
+
+---
+
+### Archive
+
+![Archive with one archived task and a Restore button](screens/14-archive.png)
+
+**What you see.** The **Archive** view listing **BLOG-1 · Old Blog — “Move posts to the new site”** with a **Restore** button. The archive is otherwise empty.
+
+**What to notice.** Archiving removes a task from the board, list, search, and project progress without deleting its data. The Archive view is where it can be restored. Archived tasks are excluded from active counts.
+
+**How to use it.** Click **Archive** in the sidebar. Click **Restore** to return the task to its project and lane. To remove a task permanently, use the inspector's **Delete** action rather than archiving.
+
+---
+
+### Users admin
+
+![Admin Users view with add-user form and user rows](screens/15-users-admin.png)
+
+**What you see.** The admin-only **Users** view:
+
+- **Add a user** form with Username, Display name, Password, and **Create user**.
+- A row for `admin` with an **ADMIN** badge, editable display name, **Save name**, **Disable**, and **Reset password**.
+- A row for `bob` with the same controls.
+
+**What to notice.** Usernames are immutable after creation and displayed lowercase. Passwords are never rendered or exported. Disabling a user keeps the row so old tasks/comments retain attribution and shows `(disabled)` in the UI; it is the intended alternative to deletion. Only admins see this view.
+
+**How to use it.** As admin, open **Users**. Add teammates with a username, display name, and password. Edit display names, reset a password, or disable an account. Members cannot open this view.
+
+---
+
+### Export / import v9
+
+![Downloaded openboard-export.json payload in a JSON viewer](screens/16-export.png)
+
+**What you see.** The actual downloaded `openboard-export.json` opened in a JSON viewer, not an in-app dialog. The header reports **OpenBoard export v9 · openboard-export.json · 5 projects · 56 tasks · 2 comments**. The payload begins:
+
+```json
+{
+  "format": "openboard",
+  "version": 9,
+  "exported_at": 1796530314767,
+  "projects": [ ... ]
+}
+```
+
+Each project carries its ID, name, key, icon, color, notes, archive/sort fields, and legacy `theme_*` fields for Mac-app compatibility (MyBoard ignores those theme fields on render).
+
+**What to notice.** **Export is a direct download — there is no export dialog.** The screenshot is the downloaded file, which is why it has no application chrome. The full export includes projects, lanes, labels, modules, tasks (including `assignee_id`, `assignee_username`, `start_date`, comment/watcher counts), comments, watchers, history, and a lightweight `users` list. Per-project export includes only referenced users. Passwords, salts, and session tokens are never exported. Separately, the server writes a full v9 backup to `data/backups/openboard-YYYY-MM-DD.json` on the first start of each day and keeps the newest seven.
+
+**How to use it.** Click **Export** in the sidebar to download the full workspace as JSON. Use **Import** to load a v7/v8/v9 file and choose **replace** or **merge**. Older files default to `assignee = null`, `start_date = null`, and no comments/watchers; unknown usernames are skipped and reported in `warnings[]`. **Replace** wipes projects, lanes, labels, modules, tasks, task labels, task history, comments, and watchers, but never `app_user` or `session`. **Merge** upserts by ID.
+
+---
+
+## 4. Keyboard shortcuts and live updates
+
+All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were checked against `openboard-web/public/app.js`.
+
+| Shortcut | Action | Context |
+|---|---|---|
+| `⌘K` / `Ctrl+K` | Open the search palette | Anywhere in the app |
+| `⌘N` / `Ctrl+N` | New item | Anywhere in the app |
+| `⌘0` / `Ctrl+0` | Go to Home | Anywhere in the app |
+| `⌘S` / `Ctrl+S` | Toggle the sidebar | Anywhere in the app |
+| `Esc` | Close search, then modal, then task panel (first matching layer) | Global |
+| `↑` / `↓` | Move through search results | Search palette open |
+| `Enter` | Open the selected search result | Search palette open |
+| `⌘Enter` / `Ctrl+Enter` | Post a comment | Comments composer |
+| `Enter` | Commit inline title edit / submit small forms | Title field, create-project and create-item forms |
+
+**On-screen help.** The `?` button in the header opens the same shortcut reference as a dialog, so the list is discoverable without this document.
+
+**Live updates.** Every mutation bumps an in-memory `rev` counter. The browser polls `GET /api/rev` every **3 seconds**; if the revision changed, it refetches `GET /api/state`. This keeps multiple tabs and users in sync without realtime sockets.
+
+- If focus is inside an input, textarea, or select in the task panel, the refresh is deferred so the panel is not yanked while someone is typing.
+- Polling is skipped on the login and setup views.
+- If the server restarts, `rev` resets to `0`. This is a documented single-process limitation; the next successful write establishes a new revision.
+
+---
+
+## 5. Data and safety
+
+### Storage
+
+- **Engine:** SQLite in WAL mode with foreign keys on and a 5-second busy timeout.
+- **Location:** `data/openboard.sqlite` for bare-metal runs, or `/data/openboard.sqlite` in the Compose volume (`myboard-data`). Override with `OPENBOARD_STORE`; set the directory with `OPENBOARD_DATA`.
+- **Scope:** one file holds projects, lanes, labels, modules, tasks, task history, users, sessions, comments, and watchers.
+- **Sizing:** intended for fewer than ~20 users and ~10k tasks. Move to Postgres beyond ~25 concurrent writers.
+
+### Backups
+
+- On server start, if there is no backup for today, the server writes a full v9 export to `data/backups/openboard-YYYY-MM-DD.json`.
+- The newest **7** daily backups are kept.
+- Backup files contain the same workspace data as the export, including the lightweight `users` list, but never password hashes, salts, or session tokens.
+
+### Export / import safety
+
+| Operation | Effect |
+|---|---|
+| **Full export** | Downloads v9 JSON with projects, lanes, labels, modules, tasks, comments, watchers, history, and users. |
+| **Per-project export** | Same shape for one project; includes only the users referenced by that project. |
+| **Merge import** | Upserts records by ID. Existing users are preserved. |
+| **Replace import** | Wipes project/lane/label/module/task/task_label/task_change/comment/watcher data, but **never wipes `app_user` or `session`**. Existing accounts and logins survive. |
+| **v7/v8 import** | Accepted and upgraded with null assignee/start date and empty comments/watchers. |
+| **Unknown usernames** | Skipped rather than failing the import; reported in `warnings[]`. |
+
+### Settings and privacy
+
+- Appearance and filter settings are **browser-local only**: `ob-dark` (`system` / `1` / `0`), `ob-accent`, and `ob-filters` in `localStorage`. They are not stored on the server, not included in exports, and do not follow a user to another browser.
+- Passwords are hashed with scrypt; only hashes and salts are stored server-side.
+- Sessions are server-side, revocable rows referenced by an `HttpOnly` cookie.
+- Login attempts are rate-limited in memory to 10 per minute per IP (no proxy handling in v1).
+- The public `GET /api/health` returns only `{ok, users: <count>}`, which is enough for the SPA to choose setup vs login without exposing account details.
+
+---
+
+## 6. QA status
+
+### Result recorded during testing
+
+`docs/test-results.json` contains **21 checks: 20 pass, 1 fail**. The one failure was the auth form posting to `/api/api/auth/*`. It has since been fixed and re-verified (details below), so the current effective result is **21/21**.
+
+| # | Check | Result | Evidence |
+|---:|---|---|---|
+| 1 | First-run setup view | Pass | “Set up MyBoard” card rendered at 1440×900 on a fresh server. |
+| 2 | Login view (logged out) | Pass | “Sign in” card rendered in a fresh incognito context; no app-shell leak. |
+| 3 | Auth form submit | **Found & fixed** | Originally posted to `/api/api/auth/*` → 401 “Login required.”; fixed in `app.js` and verified with a real headless-Chromium UI login, zero page errors. |
+| 4 | Admin session / shell boot | Pass | API-issued session cookie booted the full admin UI: 5 projects, Home, Archive, Users, Import/Export, Search, New item. |
+| 5 | Board / kanban | Pass | 5 lanes and 22 cards in the project; OB-12 showed assignee circle, dates, chips, and watcher count. |
+| 6 | Appearance: light mode | Pass | Default light rendering captured across board, list, inspectors, overview, modules, labels, archive, users. |
+| 7 | Appearance: dark mode | Pass | Theme cycled system → dark; `body.dark` applied and surfaces recolored. |
+| 8 | List view | Pass | All 22 project tasks in the table, including OB-12 with owner badge and both dates. |
+| 9 | Inspector · Details | Pass | Editable title and metadata, assignee Bob, start/due dates, watching, labels, notes, Archive/Delete. |
+| 10 | Inspector · Comments | Pass | Two Markdown comments, author/time, Edit/Delete rules, composer with Post. |
+| 11 | Inspector · History | Pass | Three change entries with timestamps for assignee, start date, and due date. |
+| 12 | Home (Bob) | Pass | Assigned to me 1, Watching 1, Overdue 19, Due this week empty, In progress 10 across projects. |
+| 13 | Search palette | Pass | `assignee:bob` returned one grouped result, OB-12, with Bob badge and lane. |
+| 14 | Filter bar | Pass | Assignee Bob + Watching + Overdue narrowed the board to exactly OB-12; toggles showed active state. |
+| 15 | Project overview | Pass | Progress 7/22, In progress 4, Overdue 7, Due this week 0, by-assignee and label breakdowns. |
+| 16 | Modules view | Pass | 3 module cards with descriptions, progress bars, and click-to-filter hint. |
+| 17 | Labels view | Pass | 5 labels with color dots, counts, rename/color/delete controls, New label. |
+| 18 | Archive view | Pass | Archived BLOG-1 listed with project label and working Restore button. |
+| 19 | Users admin panel | Pass | Admin and bob listed; Add-a-user form, Save name, Disable, Reset password. |
+| 20 | Export / import | Pass | Real download of v9 JSON (5 projects, 56 tasks, 2 comments); replace import via API kept existing users. |
+| 21 | Console errors | Pass | No page errors or JS exceptions; only expected 401s and an aborted export GET (see below). |
+
+### The auth bug: found during testing, then fixed
+
+**Symptom.** On a fresh server, completing setup or signing in showed **“Login required.”** and no session was created. The browser posted to `/api/api/auth/register` or `/api/api/auth/login` and received `401 {error:"Login required."}`.
+
+**Cause.** `postJson()` already prepends `/api`, but the auth render path passed paths that also started with `/api`, producing a doubled prefix.
+
+**Fix.** `openboard-web/public/app.js` line ~1672 now calls:
+
+```js
+postJson(setup ? '/auth/register' : '/auth/login', body)
+```
+
+`postJson` generates `/api/auth/register` or `/api/auth/login` once.
+
+**Verification.** A real headless-Chromium UI login was performed against the fixed build; the login completed and the page produced zero page errors. The test-results entry remains in the JSON as the historical failure record; this document marks it as found and fixed, not as an open bug.
+
+### Console-error notes
+
+- `401` on `GET /api/me` during a fresh unauthenticated boot is **expected**; it is how the SPA discovers that it should show setup or login.
+- `GET /api/export` showing `net::ERR_ABORTED` is **expected** when the click starts an attachment download; the navigation is intentionally aborted by the browser.
+- No unexpected console errors were observed in the logged-in board, list, panel, search, filter, overview, modules, labels, archive, or users flows.
+
+### Known limitations
+
+- **Single Node process.** No multi-process or multi-instance mode. `rev` is in memory and resets to `0` on restart.
+- **SQLite only.** One file with WAL. Postgres is deferred for larger concurrency.
+- **No API tokens or CLI.** Authentication is cookie sessions only.
+- **No notifications.** Watchers are stored and power `is:watching`, Home “Watching”, and the card eye count; there is no email or push delivery.
+- **No per-project permissions or sharing.** One workspace, one member role plus the bootstrap admin.
+- **No realtime sockets.** Sync is the 3-second revision poll.
+- **No SSO/OAuth, no mobile apps, no user deletion** (disable instead).
+- **Browser-local settings.** Theme, accent, and filters are not server-synced and are not part of exports/backups.
+
+---
+
+## 7. Deferred / non-goals
+
+The following are explicitly out of scope for v2.1 (SPEC §7, plus the v1 non-goals):
+
+- Per-project gradient editor.
+- Cycles and Pins UI (data is preserved on import/export, but there is no UI).
+- Liquid Glass styling and native Mac menus.
+- API tokens and a CLI.
+- SSO / OAuth.
+- Per-project sharing, invitations, and multiple teams or roles.
+- Estimates, true subtasks (use Markdown `- [ ]` checklists), attachments (paste links instead), dependencies, recurrence, custom fields, and Gantt.
+- Realtime sockets.
+- Email or push notifications for watchers.
+- Postgres.
+- Mobile apps.
