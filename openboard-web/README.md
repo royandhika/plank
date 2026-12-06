@@ -34,6 +34,14 @@ If a legacy `data/openboard.sqlite` is present, it is used automatically when no
 | `PLANK_STORE`    | `<data>/plank.sqlite`      | Full path to the SQLite file (legacy `OPENBOARD_STORE` still accepted) |
 | `PLANK_DATA`     | `./data`                   | Data directory (holds the DB and `backups/`) (legacy `OPENBOARD_DATA` still accepted) |
 | `COOKIE_SECURE=1`| off                        | Add `Secure` to the session cookie (use behind HTTPS) |
+| `ADMIN_USERNAME` | (unset)                    | Seed default admin on first boot (empty DB only). Requires `ADMIN_PASSWORD`. |
+| `ADMIN_DISPLAY_NAME` | `ADMIN_USERNAME`       | Display name for the seeded admin. |
+| `ADMIN_PASSWORD` | (unset)                    | Password for the seeded admin (≥8 chars). Ignored once any user exists. |
+
+Copy `.env.example` to `.env` (repo root) to set these for both Compose and
+bare-metal runs — `server.js` reads `openboard-web/.env` then `../.env`
+(no npm deps, real env always wins). Without `ADMIN_*`, first visit shows the
+setup form instead.
 
 ```bash
 PORT=8080 HOST=0.0.0.0 npm start

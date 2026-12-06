@@ -765,6 +765,9 @@ function renderModules(content) {
   row.appendChild(add);
   content.appendChild(row);
 
+  const GEAR_SVG = '<span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.5a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.5h4l.4-2.5a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg></span>';
+  const TRASH_SVG = '<span class="icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.7 12a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9l.7-12"/><path d="M10 11v6M14 11v6"/></svg></span>';
+
   const grid = el('div', 'module-grid');
   const allModules = modulesOf(p.id);
   if (!allModules.length) {
@@ -774,7 +777,29 @@ function renderModules(content) {
   for (const m of allModules) {
     const card = el('div', 'module-card');
     card.onclick = () => { S.filters.module = m.id; S.view = 'board'; render(); };
-    card.appendChild(el('h3', null, m.name));
+    const head = el('div', 'module-head');
+    head.appendChild(el('h3', null, m.name));
+    const actions = el('div', 'label-actions');
+    const edit = document.createElement('button');
+    edit.className = 'icon-btn';
+    edit.title = `Edit '${m.name}' (name and description)`;
+    edit.setAttribute('aria-label', `Edit module ${m.name}`);
+    edit.innerHTML = GEAR_SVG;
+    edit.onclick = e => { e.stopPropagation(); openEditModule(m.id); };
+    const del = document.createElement('button');
+    del.className = 'icon-btn danger-btn';
+    del.title = 'Delete module';
+    del.setAttribute('aria-label', `Delete module ${m.name}`);
+    del.innerHTML = TRASH_SVG;
+    del.onclick = async e => {
+      e.stopPropagation();
+      if (!confirm(`Delete module '${m.name}'? Its items stay but lose the module.`)) return;
+      try { await api(`/modules/${m.id}`, { method: 'DELETE' }); await refresh(); }
+      catch (err) { fail(err); }
+    };
+    actions.append(edit, del);
+    head.appendChild(actions);
+    card.appendChild(head);
     card.appendChild(el('p', null, m.description || ' '));
     const tasks = tasksOf(p.id).filter(t => t.module_id === m.id);
     const done = tasks.filter(t => t.status === 'done').length;
@@ -787,6 +812,37 @@ function renderModules(content) {
     grid.appendChild(card);
   }
   content.appendChild(grid);
+}
+
+function openEditModule(mid) {
+  const m = moduleById(mid);
+  if (!m) return;
+  modal(`
+    <h2>Edit module</h2>
+    <div class="form-row"><label>Name</label><input type="text" id="md-edit-name" maxlength="60"></div>
+    <div class="form-row"><label>Description</label><input type="text" id="md-edit-desc"></div>
+    <div class="modal-actions">
+      <button class="ghost-btn" id="m-cancel">Cancel</button>
+      <button class="primary-btn" id="m-save">Save</button>
+    </div>`);
+  const nameInput = $('#md-edit-name');
+  nameInput.value = m.name;
+  $('#md-edit-desc').value = m.description || '';
+  const submit = async () => {
+    const name = nameInput.value.trim();
+    if (!name) { toast('A name is required.', true); return; }
+    try {
+      await api(`/modules/${m.id}`, { method: 'PATCH', body: { name, description: $('#md-edit-desc').value } });
+      closeModal();
+      await refresh();
+      toast('Module saved.');
+    } catch (err) { fail(err); }
+  };
+  $('#m-save').onclick = submit;
+  $('#m-cancel').onclick = closeModal;
+  nameInput.focus();
+  nameInput.select();
+  nameInput.onkeydown = e => { if (e.key === 'Enter') submit(); };
 }
 
 function renderLabels(content) {
@@ -1635,7 +1691,7 @@ function openShortcuts() {
     <table class="shortcut-table">
       <tbody>
         <tr><td><kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd></td><td>Open the search palette</td></tr>
-        <tr><td><kbd>⌘N</kbd> / <kbd>Ctrl+N</kbd></td><td>New work item</td></tr>
+        <tr><td><kbd>⌘N</kbd> / <kbd>Ctrl+N</kbd> / <kbd>Ctrl+/</kbd> / <kbd>Alt+N</kbd></td><td>New work item</td></tr>
         <tr><td><kbd>⌘0</kbd> / <kbd>Ctrl+0</kbd></td><td>Go to Home</td></tr>
         <tr><td><kbd>⌘S</kbd> / <kbd>Ctrl+S</kbd></td><td>Toggle the sidebar</td></tr>
         <tr><td><kbd>Esc</kbd></td><td>Close the dialog or task panel</td></tr>
@@ -1692,7 +1748,7 @@ function labelColorSwatches(container, selectedHex) {
 
 function openNewTask(laneId) {
   const p = project();
-  if (!p) return;
+  if (!p) { toast('Select a project first, then create a task.'); return; }
   const box = modal(`
     <h2>New work item</h2>
     <div class="form-row"><label>Title</label><input type="text" id="f-title" placeholder="Short title, detail goes in notes"></div>
@@ -2372,6 +2428,8 @@ function bindEvents() {
     const mod = e.metaKey || e.ctrlKey;
     if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); return; }
     if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); openNewTask(null); return; }
+    if (mod && (e.key === '/' || e.code === 'Slash' || e.code === 'NumpadDivide')) { e.preventDefault(); openNewTask(null); return; }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openNewTask(null); return; }
     if (mod && e.key === '0') { e.preventDefault(); S.projectId = null; S.view = 'home'; render(); return; }
     if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();

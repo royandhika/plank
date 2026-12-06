@@ -397,6 +397,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .module-card:hover { border-color: var(--ctx); box-shadow: var(--shadow-md); }
 .module-card h3 { font-size: 14px; font-weight: 600; line-height: 1.4; margin-bottom: 4px; }
 .module-card p { font-size: 14px; color: var(--text-2); min-height: 17px; }
+.module-head { display: flex; align-items: flex-start; gap: 8px; }
+.module-head h3 { flex: 1; min-width: 0; }
 .label-row { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .label-row:last-child { border-bottom: none; }
 .label-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
@@ -508,7 +510,7 @@ input, select, textarea { font: inherit; color: inherit; }
   position: fixed; inset: 0; background: rgba(0,0,0,.3);
   backdrop-filter: blur(2px);
   display: flex; align-items: flex-start; justify-content: center;
-  padding-top: 12vh; z-index: 50;
+  padding-top: 6vh; z-index: 50;
 }
 .palette {
   width: 560px; max-width: 92vw;
@@ -537,7 +539,7 @@ input, select, textarea { font: inherit; color: inherit; }
 /* ---------- modal: Iris 580px card, footer actions ---------- */
 
 .modal {
-  width: 480px; max-width: 92vw; max-height: 84vh; overflow-y: auto;
+  width: 600px; max-width: 92vw; max-height: 90vh; overflow-y: auto;
   background: var(--surface); border-radius: 8px;
   border: 1px solid var(--line);
   box-shadow: var(--shadow-lg);

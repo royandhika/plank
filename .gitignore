@@ -8,6 +8,10 @@ openboard-web/data/
 *.sqlite-shm
 *.db
 
+# Local env (port overrides, admin seed) — never commit
+.env
+openboard-web/.env
+
 # Deps / OS / editor
 node_modules/
 npm-debug.log

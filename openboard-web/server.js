@@ -8,6 +8,38 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Store, ValidationError, NotFoundError } = require('./store');
 
+// ---- .env loading (zero deps) ------------------------------------------------
+// Reads `openboard-web/.env` then repo-root `.env` (first file wins).
+// Docker Compose already injects these, this is for bare-metal `npm start`.
+// Real environment variables always win over file values.
+function loadDotEnv() {
+  for (const file of [path.join(__dirname, '.env'), path.join(__dirname, '..', '.env')]) {
+    let text;
+    try { text = fs.readFileSync(file, 'utf8'); }
+    catch { continue; }
+    for (const line of text.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq === -1) continue;
+      let key = trimmed.slice(0, eq).trim();
+      if (key.startsWith('export ')) key = key.slice(7).trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+      if (process.env[key] !== undefined) continue;
+      let val = trimmed.slice(eq + 1).trim();
+      if (val.length >= 2 && ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'")))) {
+        val = val.slice(1, -1);
+      } else {
+        const hash = val.indexOf(' #');
+        if (hash !== -1) val = val.slice(0, hash).trim();
+      }
+      process.env[key] = val;
+    }
+  }
+}
+
+loadDotEnv();
+
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -24,6 +56,29 @@ if (STORE_PATH.endsWith('plank.sqlite') && !fs.existsSync(STORE_PATH)) {
 
 fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
 const store = new Store(STORE_PATH);
+
+// ---- default admin seed from env (.env) ------------------------------------
+// Only when the DB has zero users. Afterwards the vars are ignored.
+// Set ADMIN_USERNAME + ADMIN_PASSWORD (+ optional ADMIN_DISPLAY_NAME).
+function seedAdminFromEnv() {
+  const username = (process.env.ADMIN_USERNAME || '').trim();
+  const password = process.env.ADMIN_PASSWORD || '';
+  const displayName = (process.env.ADMIN_DISPLAY_NAME || '').trim() || username;
+  if (!username && !password) return; // not configured — use the setup form
+  if (store.userCount() !== 0) return; // DB already set up
+  if (!username || !password) {
+    console.error('ADMIN seed skipped: set both ADMIN_USERNAME and ADMIN_PASSWORD to seed the default admin.');
+    return;
+  }
+  try {
+    const user = store.createUser({ username, display_name: displayName, password, is_admin: true });
+    console.log(`Seeded admin '${user.username}' from ADMIN_USERNAME.`);
+  } catch (error) {
+    console.error(`ADMIN seed failed: ${error.message || error} (fix .env and restart with an empty DB, or use the setup form)`);
+  }
+}
+
+seedAdminFromEnv();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',

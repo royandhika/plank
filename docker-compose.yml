@@ -5,11 +5,17 @@ services:
     container_name: plank
     ports:
       - "${PORT:-4173}:4173"
+    env_file:
+      - path: .env
+        required: false
     environment:
       HOST: 0.0.0.0
       PORT: 4173
       PLANK_DATA: /data
       COOKIE_SECURE: ${COOKIE_SECURE:-}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
     volumes:
       - plank-data:/data
     restart: unless-stopped

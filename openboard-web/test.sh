@@ -107,6 +107,7 @@ start_server() { # start_server STORE PORT LOG
   rm -f "$store" "$store-wal" "$store-shm"
   PORT="$port"
   PLANK_STORE="$store" PORT="$port" HOST="$HOST" \
+  ADMIN_USERNAME= ADMIN_DISPLAY_NAME= ADMIN_PASSWORD= \
     node --experimental-sqlite server.js >"$log" 2>&1 &
   SERVER_PID=$!
 }
