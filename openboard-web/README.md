@@ -175,6 +175,8 @@ Dockerfile       node:22-alpine image (zero deps), PLANK_DATA=/data
 
 ## API
 
+Machine-readable contract: [`openapi.yaml`](./openapi.yaml) (OpenAPI 3.1, 28 paths / 35 operations — import it into Swagger UI / Redoc / Postman, or generate the MCP bridge from `operationId`).
+
 Everything JSON; errors are `{ "error": "what to fix" }` with status 400/401/403/404.
 All `/api/*` routes require the session cookie **except** `POST /api/auth/login`,
 `POST /api/auth/register` (only while there are zero users) and `GET /api/health`.

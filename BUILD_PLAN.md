@@ -1,4 +1,15 @@
-# MyBoard v2.1 — Build Plan (for agent)
+# Plank v2.1 — Build Plan (for agent)
+
+> Renamed from MyBoard v2.1. Current names: `plank_session` cookie (legacy `mb_session` accepted),
+> `PLANK_STORE`/`PLANK_DATA` env (legacy `OPENBOARD_*` accepted), `data/plank.sqlite`,
+> `data/backups/plank-*.json`, export `format: "plank"` (accepts `"openboard"`),
+> localStorage `plank-*` (legacy `ob-*` migrated).
+>
+> **Status 2026-12-06: COMPLETE — `bash openboard-web/test.sh` → `ALL PASS`.**
+> All epics below are implemented. Post-plan additions (not in the original epics):
+> Timeline Gantt, `ADMIN_*` seed from `.env`, 15-token accent + 36-hex label palettes,
+> full new-task dialog, `Ctrl+/`/`Alt+N` shortcuts, overlay task panel.
+> See `openboard-web/README.md` (current) and `docs/PRODUCT.md` for the as-built behavior.
 
 > Spec: `SPEC.md` v2.1 team server. Base: `openboard-web/` (Node ≥22.5, `node:sqlite`, zero deps, `server.js` + `store.js` + `public/`).
 > Single team / single role (+ admin bootstrap). Cookie auth only (no tokens/CLI v1).
@@ -43,7 +54,7 @@
 
 ### 2.1 Cookie middleware
 - File: `server.js`. Implement `parseCookies(req)` (split `;`, trim, `decodeURIComponent`). Public: `POST /api/auth/login`, `POST /api/auth/register` (only if `SELECT COUNT(*) FROM app_user == 0`, else 403 — do count+insert in transaction to avoid race), `GET /api/health → {ok:true, users:<count>}`. All other `/api/*` → 401 if no valid non-expired session. Attach `req.user`. Set `Cache-Control: no-store` on `/auth/*`, `/me`. Rate-limit login: `Map<ip,timestamps[]>` 10/min → 429.
-- Login: `Set-Cookie: mb_session=TOKEN; HttpOnly; Path=/; SameSite=Lax` (+ `; Secure` if `COOKIE_SECURE==='1'`). Logout: `Set-Cookie: mb_session=; Max-Age=0; Path=/`.
+- Login: `Set-Cookie: plank_session=TOKEN; HttpOnly; Path=/; SameSite=Lax` (legacy `mb_session` accepted on read) (+ `; Secure` if `COOKIE_SECURE==='1'`). Logout: `Set-Cookie: plank_session=; Max-Age=0; Path=/`.
 - `fetch` sends same-origin cookies by default — no `api()` change needed except 401 handling (Epic 8).
 - Verify curl: register→login→me→logout→401; second register→403; disabled login→403.
 
@@ -104,7 +115,7 @@
 
 ## Epic 8 — Theming simplification + auth SPA + settings
 
-- Files: `public/*`. Remove gradient editor UI; Project settings = `name,key,icon,color` only; header uses `var(--proj-color)` from `COLOR_TOKENS`. Global appearance = `localStorage ob-dark` (+ `system` via `matchMedia`, default system) + accent — **no server settings table**.
+- Files: `public/*`. Remove gradient editor UI; Project settings = `name,key,icon,color` only; header uses `var(--proj-color)` from `COLOR_TOKENS`. Global appearance = `localStorage plank-dark` (+ `system` via `matchMedia`, default system) + accent — **no server settings table**.
 - Auth SPA: `S.view='login'|'setup'`, boot `GET /api/me` → 401 path uses `GET /api/health.users` to choose setup vs login. Global `api()` 401 → show login (no loop). Header `display_name + Logout`.
 - Verify: anon sees login wall, light/dark screenshots, project color dot consistent.
 
@@ -113,9 +124,9 @@
 ## Epic 9 — Hardening + QA + docs
 
 - Rate-limit + `no-store` (Epic 2.1) covered; verify 11th login in 60s → 429.
-- `test.sh` green on `/tmp` store for 2 users (full flow in 0.2).
+- `test.sh` green on `/tmp` store for 2 users (full flow in 0.2). Status 2026-12-06: `ALL PASS`.
 - Sample import works; `GET /state` <200ms @1k tasks.
-- Update `openboard-web/README.md` (auth, new API, v9, env `PORT/HOST/OPENBOARD_STORE/OPENBOARD_DATA/COOKIE_SECURE`).
+- Update `openboard-web/README.md` (auth, new API, v9, env `PORT/HOST/PLANK_STORE/PLANK_DATA/COOKIE_SECURE` + `ADMIN_*` seed). README is now current; `docs/PRODUCT.md` + `SPEC.md` synced to the Plank rename.
 - Done = all verifies + README + no console errors + light/dark shots.
 
 ---
@@ -126,5 +137,5 @@
 - `server.js` — cookies, middleware, admin, protect, comment/watcher endpoints
 - `public/app.js` — `S.me`, login/setup views, 401 handling, assignee/comments/watchers/filters/Home, simplified theme
 - `public/styles.css` — circles, comments, auth, `--proj-color`
-- `data/backups/` — new (gitignored)
-- New: `test.sh`
+- `data/backups/` — `plank-YYYY-MM-DD.json` daily (gitignored, keep 7; legacy `openboard-*` pruned too)
+- New: `test.sh` (2026-12-06: `ALL PASS`)

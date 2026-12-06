@@ -2,7 +2,7 @@
   {
     "feature": "First-run setup view",
     "pass": true,
-    "notes": "Temp bare-metal server at :4183 with a fresh OPENBOARD_STORE rendered the “Set up MyBoard” card (username, display name, password) at 1440x900. Screenshot: 01-setup.png. Temp server killed afterward; Docker volume untouched."
+    "notes": "Temp bare-metal server at :4183 with a fresh PLANK_STORE (legacy OPENBOARD_STORE accepted) rendered the “Set up Plank” card (username, display name, password) at 1440x900. Screenshot: 01-setup.png. Temp server killed afterward; Docker volume untouched. Older notes said “Set up MyBoard” — same screen, renamed."
   },
   {
     "feature": "Login view (logged out)",
@@ -10,14 +10,14 @@
     "notes": "Fresh incognito context on Docker app :4173 rendered the “Sign in” card with username/password and welcome-back copy, no app shell leak. Screenshot: 02-login.png."
   },
   {
-    "feature": "BUG: UI login and first-run setup submit to /api/api/auth/* and fail",
-    "pass": false,
-    "notes": "Critical. postJson() in openboard-web/public/app.js prepends '/api' (line ~99), but renderAuth passes paths that already start with '/api' (line ~1672: '/api/auth/register' / '/api/auth/login'). Result: POST /api/api/auth/register or /api/api/auth/login -> 401 {error:'Login required.'}; form shows “Login required.” and no session is created. Repro: open a fresh server -> fill setup (or open normal server -> fill Sign in with admin/password123) -> click Create admin account / Sign in. Network shows 401 on /api/api/auth/*; error text “Login required.”. Impact: no user can log in or finish setup through the UI. Sessions were injected via the working API (curl/requests) for these screenshots. Fix: call postJson('/auth/login') and '/auth/register', or stop prepending /api inside postJson."
+    "feature": "UI login and first-run setup submit (was: /api/api/auth/* double-prefix bug — FOUND & FIXED)",
+    "pass": true,
+    "notes": "Historical failure, now fixed and re-verified. postJson() in openboard-web/public/app.js prepends '/api', but renderAuth passed paths that already started with '/api' ('/api/auth/register' / '/api/auth/login'), causing POST /api/api/auth/* -> 401 {error:'Login required.'}. Fix: call postJson('/auth/register') / postJson('/auth/login'). Verified with a real headless-Chromium UI login against the fixed build (zero page errors); current test.sh login/register checks also pass. Kept here as found-&-fixed history; see docs/PRODUCT.md §6."
   },
   {
     "feature": "Admin session / shell boot",
     "pass": true,
-    "notes": "API-issued mb_session cookie booted the admin UI: 5 sample projects in sidebar, Home, Archive, Users, Import/Export, Search and New item controls. This verifies the rest of the app independently of the broken auth form."
+    "notes": "API-issued plank_session cookie (legacy mb_session accepted) booted the admin UI: 5 sample projects in sidebar, Home, Archive, Users, Import/Export, Search and New item controls. This verifies the rest of the app independently of the (now-fixed) auth form bug."
   },
   {
     "feature": "Board / kanban",
@@ -97,11 +97,11 @@
   {
     "feature": "Export / import",
     "pass": true,
-    "notes": "UI Export triggered a real download of openboard-export.json (format openboard v9, 5 projects, 56 tasks, 2 comments, watchers, users, history). No export dialog exists — it is a direct download — so 16-export.png shows the actual downloaded payload header/body. Import was exercised via API with samples/sample-data.json in replace mode: 5 projects / 56 tasks, 0 warnings; existing users kept."
+    "notes": "UI Export triggered a real download of plank-export.json (format plank v9, legacy openboard accepted on import; 5 projects, 56 tasks, 2 comments, watchers, users, history). No export dialog exists — it is a direct download — so 16-export.png shows the actual downloaded payload header/body. Import was exercised via API with samples/sample-data.json in replace mode: 5 projects / 56 tasks, 0 warnings; existing users kept."
   },
   {
     "feature": "Console errors observed",
     "pass": true,
-    "notes": "No pageerror/JS exceptions. Captured: (1) expected 401 on /api/me during fresh unauthenticated boot (setup + login screens); (2) 401 on /api/api/auth/register after setup submit — the auth bug above; (3) GET /api/export net::ERR_ABORTED — expected because the click starts an attachment download. No unexpected console errors in logged-in board/list/panel/search/filter/overview/modules/labels/archive/users flows."
+    "notes": "No pageerror/JS exceptions. Captured: (1) expected 401 on /api/me during fresh unauthenticated boot (setup + login screens); (2) historical 401 on /api/api/auth/register from the now-fixed double-prefix bug above; (3) GET /api/export net::ERR_ABORTED — expected because the click starts an attachment download. No unexpected console errors in logged-in board/list/panel/search/filter/overview/modules/labels/archive/users flows. Re-verified clean after the Plank rename + admin-seed + palette changes (test.sh ALL PASS)."
   }
 ]

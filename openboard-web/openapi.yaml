@@ -1,0 +1,1554 @@
+openapi: 3.1.0
+info:
+  title: Plank API
+  version: 1.0.0
+  description: "Self-hosted team board — one workspace, one SQLite file, cookie sign-in.\n\n* Base URL: `http://localhost:4173`\
+    \ (all JSON under `/api`).\n* Auth: `HttpOnly SameSite=Lax` cookie `plank_session` (legacy `mb_session` also accepted\
+    \ on read).\n  First `POST /api/auth/register` creates the admin (only when zero users, else 403).\n  `GET /api/health`\
+    \ is public and tells the SPA whether to show setup (`users: 0`) or login.\n* Env: `PORT/HOST/PLANK_STORE/PLANK_DATA/COOKIE_SECURE`\
+    \ + optional `ADMIN_USERNAME/ADMIN_DISPLAY_NAME/ADMIN_PASSWORD` seed.\n  Legacy `OPENBOARD_STORE/OPENBOARD_DATA`, `data/openboard.sqlite`,\
+    \ `format: \"openboard\"`, `ob-*` localStorage keys are still accepted/migrated.\n* Every mutation bumps in-memory `rev`\
+    \ (`GET /api/rev`, poll every 3s, refetch `GET /api/state` on change). `rev` resets to 0 on restart.\n* Errors are always\
+    \ `{ \"error\": \"what to fix\" }` with 400/401/403/404/429. Login is rate-limited to 10/min/IP → 429.\n* Export is v9\
+    \ `format: \"plank\"` (accepts `\"openboard\"` v7/v8/v9 on import). `replace` never wipes `app_user/session`.\n\nGenerated\
+    \ from `openboard-web/server.js` + `store.js` (2026-12-06, `test.sh ALL PASS`).\n"
+  license:
+    name: MIT
+servers:
+- url: http://localhost:4173
+  description: Local bare-metal (`npm start`) or Docker Compose (`plank` service, host port 4173).
+security:
+- cookieAuth: []
+tags:
+- name: public
+  description: No session required.
+- name: session
+  description: Current session.
+- name: admin
+  description: Admin only (`401` anon, `403` non-admin).
+- name: state
+  description: Live board snapshot + revision poll.
+- name: projects
+  description: Projects (spaces), lanes, labels, modules.
+- name: tasks
+  description: Work items + reorder + history.
+- name: comments
+  description: Flat chronological comments per task.
+- name: watchers
+  description: Idempotent watch toggles powering `is:watching` + Home.
+- name: search
+  description: Cross-project palette search with qualifiers.
+- name: transfer
+  description: Full or per-project export/import + daily backup.
+paths:
+  /api/health:
+    get:
+      tags:
+      - public
+      summary: Health + user count for setup-vs-login
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                ok: true
+                users: 2
+      operationId: healthCheck
+  /api/auth/register:
+    post:
+      tags:
+      - public
+      summary: First-run setup — creates admin
+      description: Only when zero users exist (count+insert in one transaction), else 403. Sets `plank_session` cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - username
+              - display_name
+              - password
+              properties:
+                username:
+                  type: string
+                  description: Stored lowercase, 2-20 chars.
+                  pattern: ^[a-z0-9._-]{2,20}$
+                  example: ana
+                display_name:
+                  type: string
+                  example: Ana Silva
+                password:
+                  type: string
+                  minLength: 8
+                  format: password
+      responses:
+        '200':
+          description: Admin created + signed in
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: plank_session=TOKEN; HttpOnly; Path=/; SameSite=Lax (+ Secure when COOKIE_SECURE=1)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+      operationId: registerFirstAdmin
+  /api/auth/login:
+    post:
+      tags:
+      - public
+      summary: Sign in
+      description: Rate-limited 10/min/IP → 429. Disabled account → 403. Sets `plank_session` cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - username
+              - password
+              properties:
+                username:
+                  type: string
+                  example: ana
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Signed in
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+      operationId: login
+  /api/auth/logout:
+    post:
+      tags:
+      - session
+      summary: Sign out
+      description: Revokes server-side session, clears cookie with `Max-Age=0`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    example: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: logout
+  /api/me:
+    get:
+      tags:
+      - session
+      summary: Current user
+      responses:
+        '200':
+          description: Current session user
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: no-store
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: getMe
+  /api/users:
+    get:
+      tags:
+      - admin
+      summary: List users
+      responses:
+        '200':
+          description: All users ordered by username (never hashes/salts)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UserAdmin'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      operationId: listUsers
+    post:
+      tags:
+      - admin
+      summary: Add user
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - username
+              - display_name
+              - password
+              properties:
+                username:
+                  type: string
+                  pattern: ^[a-z0-9._-]{2,20}$
+                  example: bob
+                display_name:
+                  type: string
+                  example: Bob
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/UserAdmin'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      operationId: createUser
+  /api/users/{id}:
+    patch:
+      tags:
+      - admin
+      summary: Edit user (display name, disable, password)
+      description: No delete — disable instead so tasks/comments keep attribution with `(disabled)` marker.
+      parameters:
+      - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name:
+                  type: string
+                disabled:
+                  type: boolean
+                password:
+                  type: string
+                  minLength: 8
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user:
+                    $ref: '#/components/schemas/UserAdmin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      operationId: updateUser
+  /api/state:
+    get:
+      tags:
+      - state
+      summary: Full workspace snapshot
+      description: '`{rev, projects, lanes, labels, modules, tasks (with assignee_id/start_date/comment_count/watcher_count),
+        users-lite, watchers}`. Archived tasks included; filter `archived_at` client-side for board views.'
+      responses:
+        '200':
+          description: Snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/State'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: getState
+  /api/rev:
+    get:
+      tags:
+      - state
+      summary: Revision counter (poll every 3s)
+      responses:
+        '200':
+          description: Current rev
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Rev'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: getRev
+  /api/projects:
+    post:
+      tags:
+      - projects
+      summary: Create project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  example: Personal Website
+                key:
+                  type: string
+                  description: 1-5 chars, starts with letter. Auto-suggested + deduped when omitted.
+                  pattern: ^[A-Z][A-Z0-9]{0,4}$
+                  example: WEB
+                icon:
+                  type: string
+                  description: Emoji, '' = folder fallback.
+                  example: globe
+                color:
+                  type: string
+                  description: Token from COLOR_TOKENS (15, hue-sorted in UI).
+                  example: teal
+      responses:
+        '200':
+          description: Created (with Backlog/To Do/In Progress/Done lanes)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+      operationId: createProject
+  /api/projects/{id}:
+    patch:
+      tags:
+      - projects
+      summary: Update project
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Project id or KEY (case-insensitive).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                key:
+                  type: string
+                icon:
+                  type: string
+                color:
+                  type: string
+                notes:
+                  type: string
+                archived:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Project'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      operationId: updateProject
+  /api/lanes:
+    post:
+      tags:
+      - projects
+      summary: Create lane
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - project_id
+              - name
+              properties:
+                project_id:
+                  type: string
+                name:
+                  type: string
+                  example: Review
+                status:
+                  $ref: '#/components/schemas/Status'
+                  default: todo
+      responses:
+        '200':
+          description: Created (one `backlog` per project enforced)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lane'
+      operationId: createLane
+  /api/labels:
+    post:
+      tags:
+      - projects
+      summary: Create label
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - project_id
+              - name
+              properties:
+                project_id:
+                  type: string
+                name:
+                  type: string
+                  description: Unique per project (case-insensitive).
+                color:
+                  type: string
+                  description: '#RRGGBB'
+                  pattern: ^#[0-9A-Fa-f]{6}$
+                  example: '#D0453A'
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Label'
+      operationId: createLabel
+  /api/labels/{id}:
+    patch:
+      tags:
+      - projects
+      summary: Rename/recolor label
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                color:
+                  type: string
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Label'
+      operationId: updateLabel
+    delete:
+      tags:
+      - projects
+      summary: Delete label
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: string
+      operationId: deleteLabel
+  /api/modules:
+    post:
+      tags:
+      - projects
+      summary: Create module
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - project_id
+              - name
+              properties:
+                project_id:
+                  type: string
+                name:
+                  type: string
+                  description: Unique per project (case-insensitive).
+                description:
+                  type: string
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Module'
+      operationId: createModule
+  /api/modules/{id}:
+    patch:
+      tags:
+      - projects
+      summary: Rename module
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Module'
+      operationId: updateModule
+    delete:
+      tags:
+      - projects
+      summary: Delete module (tasks keep data, module_id nulled)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: string
+      operationId: deleteModule
+  /api/tasks:
+    post:
+      tags:
+      - tasks
+      summary: Create task
+      description: Auto-watches creator + assignee. `start_date <= due_date` else 400; unknown/disabled assignee → 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskCreate'
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      operationId: createTask
+  /api/tasks/{id}:
+    patch:
+      tags:
+      - tasks
+      summary: Update task
+      description: 'Returns `{...task, rev}`. Clearing is explicit: `no_due/no_start/no_assignee/no_module`. Records history
+        (`assignee`, `start date`, etc.).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaskUpdate'
+      responses:
+        '200':
+          description: Updated + current rev
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Task'
+                - type: object
+                  properties:
+                    rev:
+                      type: integer
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+      operationId: updateTask
+    delete:
+      tags:
+      - tasks
+      summary: Delete task for good (prefer archive)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: true
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - '1'
+        description: Must be `?yes=1` or body `{yes:true}`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                true:
+                  type: boolean
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: string
+      operationId: deleteTask
+  /api/tasks/{id}/archive:
+    post:
+      tags:
+      - tasks
+      summary: Archive task (hidden from board/search, kept with history)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Archived
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+      operationId: archiveTask
+  /api/tasks/{id}/restore:
+    post:
+      tags:
+      - tasks
+      summary: Restore archived task
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Restored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Task'
+      operationId: restoreTask
+  /api/tasks/{id}/history:
+    get:
+      tags:
+      - tasks
+      summary: Task change history
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HistoryEntry'
+      operationId: getTaskHistory
+  /api/reorder:
+    post:
+      tags:
+      - tasks
+      summary: Persist board order after drag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - lane_id
+              - task_ids
+              properties:
+                lane_id:
+                  type: string
+                task_ids:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: Lane tasks in new order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Task'
+      operationId: reorderTasks
+  /api/tasks/{id}/comments:
+    get:
+      tags:
+      - comments
+      summary: List comments (flat chronological, lazy — not in state)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Comments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Comment'
+      operationId: listComments
+    post:
+      tags:
+      - comments
+      summary: Post comment (author = session user, auto-watch, bumps rev)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+        description: Task id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - body_md
+              properties:
+                body_md:
+                  type: string
+                  minLength: 1
+                  maxLength: 5000
+      responses:
+        '200':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+      operationId: createComment
+  /api/comments/{id}:
+    patch:
+      tags:
+      - comments
+      summary: Edit own comment within 15m
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - body_md
+              properties:
+                body_md:
+                  type: string
+                  minLength: 1
+                  maxLength: 5000
+      responses:
+        '200':
+          description: Updated (sets edited_at)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+        '403':
+          description: Not author or window expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      operationId: updateComment
+    delete:
+      tags:
+      - comments
+      summary: Hard-delete comment (author or admin)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
+      operationId: deleteComment
+  /api/tasks/{id}/watch:
+    post:
+      tags:
+      - watchers
+      summary: Watch task (idempotent)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Watching
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  watching:
+                    type: boolean
+                    example: true
+      operationId: watchTask
+    delete:
+      tags:
+      - watchers
+      summary: Unwatch task (idempotent)
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Not watching
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  watching:
+                    type: boolean
+                    example: false
+      operationId: unwatchTask
+  /api/search:
+    get:
+      tags:
+      - search
+      summary: Cross-project search with qualifiers
+      description: 'Base: split query into words (any script, case-insensitive), every word must match somewhere, ≥1 word
+        must hit the task itself.
+
+        Weights: exact id 100 > id-prefix 80 > title-starts 40 > title-word-prefix 30 > title-contains 20 > label 12 > module
+        10 > assignee 6 > notes 6 > comment 3 > start 2 > project 1. Open +5 over done.
+
+        Qualifiers (pre-parsed, removed from words): `assignee:me|<username>` (unknown → empty, not error), `is:watching`,
+        `is:overdue` (`due_date < today && status != done`). `me`/`watching` derive from session cookie.
+
+        '
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+        example: assignee:bob is:overdue design
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 20
+      responses:
+        '200':
+          description: Ranked results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      allOf:
+                      - $ref: '#/components/schemas/Task'
+                      - type: object
+                        properties:
+                          project_key:
+                            type: string
+                            example: OB
+      operationId: search
+  /api/export:
+    get:
+      tags:
+      - transfer
+      summary: Download v9 JSON (full or per-project)
+      parameters:
+      - name: project
+        in: query
+        schema:
+          type: string
+        description: Project id or KEY. Omit for full export. Per-project export includes only referenced users.
+      responses:
+        '200':
+          description: 'JSON download (`Content-Disposition: attachment`)'
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Export'
+      operationId: exportJson
+  /api/import:
+    post:
+      tags:
+      - transfer
+      summary: Merge or replace import (v7/v8/v9)
+      description: v7/v8 default to `assignee=null, start_date=null, comments/watchers=[]`. Unknown usernames → null/skip
+        + `warnings[]`. `replace` wipes project/lane/label/module/task/task_label/task_change/comment/watcher but never `app_user/session`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - json
+              properties:
+                json:
+                  description: Export file object or its JSON string.
+                  oneOf:
+                  - type: object
+                  - type: string
+                mode:
+                  type: string
+                  enum:
+                  - replace
+                  - merge
+                  default: replace
+      responses:
+        '200':
+          description: Summary + fresh state
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/ImportSummary'
+                - type: object
+                  properties:
+                    state:
+                      $ref: '#/components/schemas/State'
+      operationId: importJson
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: plank_session
+      description: Session token. Legacy `mb_session` also accepted on read. Set by login/register (`Secure` when COOKIE_SECURE=1).
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: Validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: Login required
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Login required.
+    Forbidden:
+      description: Forbidden (setup complete, admin-only, disabled, edit window)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Unknown id
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: Too many login attempts
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Too many attempts.
+  schemas:
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: string
+          example: Login required.
+    Health:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          example: true
+        users:
+          type: integer
+          description: Count for setup-vs-login choice.
+          example: 2
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        display_name:
+          type: string
+        is_admin:
+          type: boolean
+    UserAdmin:
+      allOf:
+      - $ref: '#/components/schemas/User'
+      - type: object
+        properties:
+          disabled:
+            type: boolean
+          created_at:
+            type: integer
+            description: ms epoch
+    UserLite:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        display_name:
+          type: string
+        disabled:
+          type: boolean
+    Status:
+      type: string
+      enum:
+      - backlog
+      - todo
+      - doing
+      - done
+    Priority:
+      type: string
+      enum:
+      - none
+      - low
+      - medium
+      - high
+      - urgent
+    Kind:
+      type: string
+      enum:
+      - task
+      - bug
+      - feature
+      - improvement
+    Project:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        notes:
+          type: string
+        archived:
+          type: boolean
+        sort_order:
+          type: integer
+        created_at:
+          type: integer
+        key:
+          type: string
+        icon:
+          type: string
+        color:
+          type: string
+        theme_colors:
+          type: array
+          items:
+            type: string
+        theme_mode:
+          type: string
+          enum:
+          - auto
+          - light
+          - dark
+        theme_intensity:
+          type: integer
+        theme_grain:
+          type: integer
+    Lane:
+      type: object
+      properties:
+        id:
+          type: string
+        project_id:
+          type: string
+        name:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        sort_order:
+          type: integer
+    Label:
+      type: object
+      properties:
+        id:
+          type: string
+        project_id:
+          type: string
+        name:
+          type: string
+        color:
+          type: string
+        sort_order:
+          type: integer
+    Module:
+      type: object
+      properties:
+        id:
+          type: string
+        project_id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        sort_order:
+          type: integer
+    Task:
+      type: object
+      properties:
+        id:
+          type: string
+        project_id:
+          type: string
+        lane_id:
+          type: string
+        number:
+          type: integer
+        title:
+          type: string
+        notes:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        kind:
+          $ref: '#/components/schemas/Kind'
+        due_date:
+          type:
+          - string
+          - 'null'
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        start_date:
+          type:
+          - string
+          - 'null'
+        assignee_id:
+          type:
+          - string
+          - 'null'
+        module_id:
+          type:
+          - string
+          - 'null'
+        label_ids:
+          type: array
+          items:
+            type: string
+        sort_order:
+          type: integer
+        created_at:
+          type: integer
+        completed_at:
+          type:
+          - integer
+          - 'null'
+        archived_at:
+          type:
+          - integer
+          - 'null'
+        comment_count:
+          type: integer
+        watcher_count:
+          type: integer
+    TaskCreate:
+      type: object
+      required:
+      - project_id
+      - title
+      properties:
+        project_id:
+          type: string
+        title:
+          type: string
+        notes:
+          type: string
+        lane_id:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        type:
+          $ref: '#/components/schemas/Kind'
+          description: Alias of kind.
+        kind:
+          $ref: '#/components/schemas/Kind'
+        due_date:
+          type: string
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        start_date:
+          type: string
+        label_ids:
+          type: array
+          items:
+            type: string
+        module_id:
+          type:
+          - string
+          - 'null'
+        assignee_id:
+          type:
+          - string
+          - 'null'
+        top:
+          type: boolean
+    TaskUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+        notes:
+          type: string
+        lane_id:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        priority:
+          $ref: '#/components/schemas/Priority'
+        type:
+          $ref: '#/components/schemas/Kind'
+        kind:
+          $ref: '#/components/schemas/Kind'
+        due_date:
+          type: string
+        no_due:
+          type: boolean
+        start_date:
+          type: string
+        no_start:
+          type: boolean
+        assignee_id:
+          type:
+          - string
+          - 'null'
+        no_assignee:
+          type: boolean
+        label_ids:
+          type: array
+          items:
+            type: string
+        module_id:
+          type:
+          - string
+          - 'null'
+        no_module:
+          type: boolean
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+        task_id:
+          type: string
+        author:
+          type: object
+          properties:
+            id:
+              type:
+              - string
+              - 'null'
+            username:
+              type: string
+            display_name:
+              type: string
+        body_md:
+          type: string
+        created_at:
+          type: integer
+        edited_at:
+          type:
+          - integer
+          - 'null'
+    Watcher:
+      type: object
+      properties:
+        task_id:
+          type: string
+        user_id:
+          type: string
+    HistoryEntry:
+      type: object
+      properties:
+        seq:
+          type: integer
+        task_id:
+          type: string
+        at:
+          type: integer
+        field:
+          type: string
+        old_value:
+          type: string
+        new_value:
+          type: string
+    State:
+      type: object
+      properties:
+        rev:
+          type: integer
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        lanes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Lane'
+        labels:
+          type: array
+          items:
+            $ref: '#/components/schemas/Label'
+        modules:
+          type: array
+          items:
+            $ref: '#/components/schemas/Module'
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserLite'
+        watchers:
+          type: array
+          items:
+            $ref: '#/components/schemas/Watcher'
+    Rev:
+      type: object
+      properties:
+        rev:
+          type: integer
+    Export:
+      type: object
+      properties:
+        format:
+          type: string
+          enum:
+          - plank
+          - openboard
+          example: plank
+        version:
+          type: integer
+          example: 9
+        exported_at:
+          type: integer
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        lanes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Lane'
+        labels:
+          type: array
+          items:
+            $ref: '#/components/schemas/Label'
+        cycles:
+          type: array
+        modules:
+          type: array
+          items:
+            $ref: '#/components/schemas/Module'
+        tasks:
+          type: array
+          items:
+            type: object
+        comments:
+          type: array
+          items:
+            type: object
+        watchers:
+          type: array
+          items:
+            type: object
+        pins:
+          type: array
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryEntry'
+        users:
+          type: array
+          items:
+            type: object
+    ImportSummary:
+      type: object
+      properties:
+        projects:
+          type: integer
+        tasks:
+          type: integer
+        warnings:
+          type: array
+          items:
+            type: string

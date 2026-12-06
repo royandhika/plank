@@ -1,4 +1,8 @@
-# MyBoard — Spec v2.1 (team server, build-ready)
+# Plank — Spec v2.1 (team server, build-ready)
+
+> Renamed from MyBoard v2.1 / OpenBoard Web. Legacy names are still accepted
+> as fallbacks: cookie `mb_session`, env `OPENBOARD_STORE`/`OPENBOARD_DATA`,
+> DB file `openboard.sqlite`, export `format: "openboard"`, localStorage `ob-*`.
 
 > Source baseline: `openboard/` (Rust core + SwiftUI Mac app) + `openboard-web/` (Node + vanilla JS).
 > Decisions locked:
@@ -15,7 +19,7 @@
 **One-liner:** A small, self-hosted team board — one workspace, shared by the whole team.
 
 - **Self-hosted, single team:** One server, one SQLite file on the server. All logged-in users see the **same workspace** (all projects/tasks). No per-project invites/sharing in v1. One role: `member`. First user to register becomes `admin` (can list/create/disable users + export). Everyone else equal: can create/edit/archive anything.
-- **Accounts required:** Username + password (server-local). No SSO/OAuth in v1. Sessions via HttpOnly cookie `mb_session`. All `/api/*` (except `POST /api/auth/login`, `POST /api/auth/register` when empty, `GET /api/health`) require auth → 401 `{error:'Login required.'}`.
+- **Accounts required:** Username + password (server-local). No SSO/OAuth in v1. Sessions via HttpOnly cookie `plank_session` (legacy `mb_session` accepted). All `/api/*` (except `POST /api/auth/login`, `POST /api/auth/register` when empty, `GET /api/health`) require auth → 401 `{error:'Login required.'}`.
 - **Lean, not Jira:** Tasks + notes + comments + assignee + watchers + labels + modules + start/due dates. Still NO: estimates, true subtasks (use Markdown `- [ ]`), attachments (paste links), dependencies, recurrence, custom fields, Gantt.
 - **Keyboard-first:** keep OpenBoard shortcuts (`Cmd+K`, `Cmd+N`, `Cmd+0`, `Esc`).
 - **Live for many tabs/users:** writes bump in-memory `rev`; UI polls `GET /rev` every **3s** (matches current `app.js`) and refetches `GET /state` on change. Don't yank while typing in panel (`isTypingInPanel` guard stays). Single Node process v1 (see §5 for restart caveat).
@@ -41,7 +45,7 @@ Theming simplified: keep `project.icon (emoji string, '' = none, default 'folder
 | Entity | Fields | Rules |
 |---|---|---|
 | **app_user** | `id TEXT PK (uuid)`, `username TEXT UNIQUE COLLATE NOCASE NOT NULL (stored lowercase, ^[a-z0-9._-]{2,20}$)`, `display_name TEXT NOT NULL`, `password_hash TEXT NOT NULL (hex, scrypt 64B)`, `salt TEXT NOT NULL (hex, 16B)`, `is_admin INT DEFAULT 0`, `disabled INT DEFAULT 0`, `created_at INT NOT NULL` | Username immutable after create. Password ≥8 chars. Disabled users can't login; rows stay so old tasks/comments keep attribution (UI appends `(disabled)`). No DELETE (disable instead). |
-| **session** | `token TEXT PK (hex, 32B)`, `user_id TEXT REFERENCES app_user(id) ON DELETE CASCADE`, `created_at INT`, `expires_at INT (30d sliding)` | Server-side table (revocable, not JWT). Cookie `mb_session=token; HttpOnly; Path=/; SameSite=Lax` (+ `Secure` when HTTPS). |
+| **session** | `token TEXT PK (hex, 32B)`, `user_id TEXT REFERENCES app_user(id) ON DELETE CASCADE`, `created_at INT`, `expires_at INT (30d sliding)` | Server-side table (revocable, not JWT). Cookie `plank_session=token; HttpOnly; Path=/; SameSite=Lax` (+ `Secure` when HTTPS). Legacy `mb_session` cookie is also accepted. |
 | **Task delta** | Add `assignee_id TEXT REFERENCES app_user(id) ON DELETE SET NULL`, `start_date TEXT (YYYY-MM-DD or NULL)` | `assignee_id` must be existing non-disabled user or null. `start_date`/`due_date` use existing strict date validator (leap-year aware). If both set, `start_date <= due_date` else 400. History: `assignee: OldDisplay → NewDisplay`, `start date: old → new`. `sort_order` within lane unchanged. Serialized in API as `assignee_id, start_date` + `comment_count, watcher_count` counts (not full rows). |
 | **comment** | `id TEXT PK`, `task_id TEXT REFERENCES task(id) ON DELETE CASCADE`, `author_id TEXT REFERENCES app_user(id) ON DELETE SET NULL`, `body_md TEXT NOT NULL (1..5000 chars)`, `created_at INT`, `edited_at INT NULL` | Flat chronological, no threading. Author can edit own within 15 min (server enforces `now - created_at <= 900000`, sets `edited_at`); author or admin can hard-delete (v1 = hard delete, no tombstone). Rendered with existing `markdown()` helper. |
 | **watcher** | `(task_id TEXT REFERENCES task(id) ON DELETE CASCADE, user_id TEXT REFERENCES app_user(id) ON DELETE CASCADE, PK(task_id,user_id))` | Idempotent toggle (`INSERT OR IGNORE` / `DELETE`). Auto-watch (all `OR IGNORE`): task create → creator, assign → assignee, comment → author. Removable. Powers `is:watching` + Home "Watching" + card eye count. NOT in history. No email/push v1. |
@@ -64,7 +68,8 @@ Theming simplified: keep `project.icon (emoji string, '' = none, default 'folder
 - Boot: `bindEvents(); GET /api/me → S.me; GET /api/state` on 401 → check `GET /api/health` + user-count probe → show `setup` if zero users else `login`. `api()` helper throws on 401; global handler switches to login view (don't loop).
 - `setup` (only when zero users): `{username, display_name, password}` → `POST /api/auth/register` → creates `is_admin=1`, sets cookie, `S.me` set.
 - `login`: `{username,password}` → `POST /api/auth/login` → Sets cookie, returns `{user}`.
-- Header shows `display_name + Logout` (`POST /api/auth/logout` clears cookie with `Set-Cookie: mb_session=; Max-Age=0`).
+- Header shows `display_name + Logout` (`POST /api/auth/logout` clears cookie with `Set-Cookie: plank_session=; Max-Age=0`).
+- First-run seed (implemented): if `ADMIN_USERNAME` + `ADMIN_PASSWORD` are set and the DB has zero users, the server creates that admin on boot (optional `ADMIN_DISPLAY_NAME`). Otherwise the setup SPA view creates the first admin. Ignored once any user exists.
 - Admin-only UI (visible iff `S.me.is_admin`): Users panel `GET /api/users`, `POST /api/users {username,display_name,password}`, `PATCH /api/users/:id {display_name?,disabled?,password?}`. Never render hashes.
 
 ### 3.2 Board + List (assignee/start deltas)
@@ -98,15 +103,16 @@ Theming simplified: keep `project.icon (emoji string, '' = none, default 'folder
 
 ### 3.7 Appearance (simplified)
 
-- Global Settings (v1 = `localStorage` per browser, NOT server table — document explicitly): `ob-dark: 0/1` (+ `system` option = follow `matchMedia`, default `system`), accent token. No per-project gradient editor/popover.
-- Project header: color token → CSS `var(--proj-color)` (`COLOR_TOKENS` map in `app.js:17` stays source of truth) tints sidebar dot + top border/glow, icon emoji left (`ICON_EMOJI`, `''`→`📁`). Project settings only: `name, key, icon (emoji), color (8 swatches)`.
+- Global Settings (v1 = `localStorage` per browser, NOT server table — document explicitly): `plank-dark: 0/1` (+ `system` option = follow `matchMedia`, default `system`), accent token (legacy `ob-dark`/`ob-accent` migrated automatically). No per-project gradient editor/popover.
+- Project/accent palette is 15 tokens (`COLOR_TOKENS` in `public/app.js` stays source of truth; `plank-*` keys, `--ctx` context accent follows the open project). Label palette is a separate 36-hex rainbow (`LABEL_COLORS`), stored as `#RRGGBB`.
+- Project header: color token → CSS `var(--proj-color)` (`COLOR_TOKENS` map in `app.js` stays source of truth) tints sidebar dot + top border/glow, icon emoji left (`ICON_EMOJI`, `''`→`📁`). Project settings only: `name, key, icon (emoji), color (15 swatches, hue-sorted)`.
 
 ### 3.8 Export / Import (v9)
 
-v9 example (exact keys agent must emit):
+v9 example (exact keys agent must emit — current server emits `format: "plank"`, accepts `"openboard"` on import):
 ```json
 {
-  "format": "openboard", "version": 9, "exported_at": 1795042800000,
+  "format": "plank", "version": 9, "exported_at": 1795042800000,
   "projects": [{"id":"...","name":"Personal Website","key":"WEB","icon":"globe","color":"teal","notes":"","archived":false,"sort_order":2,"created_at":1787266800000,"theme_colors":[],"theme_mode":"auto","theme_intensity":50,"theme_grain":0}],
   "lanes": [{"id":"...","project_id":"...","name":"In Progress","status":"doing","sort_order":2}],
   "labels": [], "cycles": [], "modules": [],
@@ -116,10 +122,10 @@ v9 example (exact keys agent must emit):
   "pins": [], "history": [{"task_id":"...","at":1787266800000,"field":"assignee","old_value":"–","new_value":"Ana"}]
 }
 ```
-- Export includes `users:[{id,username,display_name,created_at}]` (in full-file export; per-project export omits `users` or includes only referenced users — pick: **include referenced users only**, document it). NEVER export `password_hash/salt/tokens`.
-- Import accepts v7/v8/v9. v7/v8 → defaults `assignee=null, start_date=null, comments=[], watchers=[]`. Resolve `assignee_username/author_username/username` by lowercased `username` against `app_user`; unknown → `null`/skip + collect `warnings[]` (don't fail). Return `ImportSummary {projects, tasks, warnings[]}` + fresh `state`.
+- Export includes `users:[{id,username,display_name,created_at}]` (in full-file export; per-project export includes only referenced users). NEVER export `password_hash/salt/tokens`.
+- Import accepts v7/v8/v9 (`format: "plank"` or `"openboard"`). v7/v8 → defaults `assignee=null, start_date=null, comments=[], watchers=[]`. Resolve `assignee_username/author_username/username` by lowercased `username` against `app_user`; unknown → `null`/skip + collect `warnings[]` (don't fail). Return `ImportSummary {projects, tasks, warnings[]}` + fresh `state`.
 - `replace` wipes `project/lane/label/module/task/task_label/task_change/comment/watcher` but **never `app_user/session`**. `merge` upserts by `id`.
-- Backup: on server start, if no `data/backups/openboard-YYYY-MM-DD.json` today, write full v9 export (keep newest 7, `fs.mkdirSync(...,recursive)`).
+- Backup: on server start, if no `data/backups/plank-YYYY-MM-DD.json` today, write full v9 export (keep newest 7, prune `plank-*` + legacy `openboard-*`, `fs.mkdirSync(...,recursive)`).
 
 ---
 
@@ -131,7 +137,7 @@ POST /api/auth/login {username,password} → {user:{id,username,display_name,is_
 POST /api/auth/register {username,display_name,password} # only if 0 users → creates admin, else 403
 GET  /api/health → {ok:true, users: <count>}  # count lets SPA choose setup vs login without leaking users
 
-# authed (cookie mb_session)
+# authed (cookie plank_session)
 POST /api/auth/logout → {ok:true} + clear-cookie
 GET  /api/me → {user}
 GET  /api/state → {rev, projects, lanes, labels, modules, tasks:[{...task, assignee_id, start_date, comment_count, watcher_count}], users:[{id,username,display_name}], watchers:[{task_id,user_id}]}
@@ -168,7 +174,7 @@ Errors `{error}` 400/401/403/404. Every mutation `bump()`s `rev`. `PATCH /tasks/
 
 ## 5. Storage
 
-- Engine **SQLite WAL** (`journal_mode=WAL, foreign_keys=ON, busy_timeout=5000`), single file `data/openboard.sqlite` (override `OPENBOARD_STORE`; `OPENBOARD_DATA` = dir). Fine for single-team v1; note to move to Postgres if >25 concurrent writers.
+- Engine **SQLite WAL** (`journal_mode=WAL, foreign_keys=ON, busy_timeout=5000`), single file `data/plank.sqlite` (override `PLANK_STORE`; `PLANK_DATA` = dir; legacy `OPENBOARD_STORE`/`OPENBOARD_DATA` and `data/openboard.sqlite` auto-migrated). Fine for single-team v1; note to move to Postgres if >25 concurrent writers.
 - Schema (append-only; handle fresh + existing DBs via `PRAGMA table_info` checks):
 ```sql
 CREATE TABLE IF NOT EXISTS app_user(id TEXT PRIMARY KEY, username TEXT UNIQUE COLLATE NOCASE NOT NULL, display_name TEXT NOT NULL, password_hash TEXT NOT NULL, salt TEXT NOT NULL, is_admin INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
@@ -185,15 +191,16 @@ CREATE INDEX IF NOT EXISTS idx_task_assignee ON task(assignee_id);
 ```
 - Auth crypto (zero deps): `salt=randomBytes(16).toString('hex')`, `hash=scryptSync(pw,salt,64,{N:16384,r:8,p:1}).toString('hex')`; compare with `timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))`; `token=randomBytes(32).toString('hex')`. Lowercase `username` before validate/store.
 - `rev`: v1 keeps in-memory `_rev` (reset to 0 on restart — documented limitation; single process). UI polls `GET /rev` every 3s. Never wipe `app_user/session` on project `replace` import.
-- Cookies (no deps): implement `parseCookies(req)` from `req.headers.cookie`; login sets `Set-Cookie: mb_session=TOKEN; HttpOnly; Path=/; SameSite=Lax` (+ `Secure` if `process.env.COOKIE_SECURE==='1'`); logout clears with `Max-Age=0`. `Cache-Control: no-store` on `/auth/*` + `/me`.
+- Cookies (no deps): implement `parseCookies(req)` from `req.headers.cookie`; login sets `Set-Cookie: plank_session=TOKEN; HttpOnly; Path=/; SameSite=Lax` (+ `Secure` if `process.env.COOKIE_SECURE==='1'`); logout clears with `Max-Age=0`. Legacy `mb_session` is also accepted on read. `Cache-Control: no-store` on `/auth/*` + `/me` (+ `/users*` in the current server).
 - Rate-limit login v1: in-memory `Map<ip, number[]>` (prune >60s), max 10 attempts/min/IP → 429 `{error:'Too many attempts.'}`. Key = `req.socket.remoteAddress`. No proxy handling v1.
 
 ---
 
 ## 6. Build & check
 
-- `npm start` → `http://localhost:4173`. Zero deps, Node ≥22.5. Env: `PORT/HOST/OPENBOARD_STORE/OPENBOARD_DATA/COOKIE_SECURE`.
+- `npm start` → `http://localhost:4173`. Zero deps, Node ≥22.5. Env: `PORT/HOST/PLANK_STORE/PLANK_DATA/COOKIE_SECURE` (legacy `OPENBOARD_*` accepted) + optional `ADMIN_USERNAME/ADMIN_DISPLAY_NAME/ADMIN_PASSWORD` seed (first boot, empty DB only; `.env` supported via zero-dep loader + Compose `env_file`).
 - Seed: Import `../openboard/samples/sample-data.json` (v7) must load (assignee null, no comments).
+- Status (2026-12-06): `bash openboard-web/test.sh` → `ALL PASS` on `/tmp` stores. Fresh boot creates `My First Project` when the DB is empty, so a new server is never an empty screen.
 - Done = register admin → add user → task assign/start → comment/edit-window → watch → qualifiers search → export v9 → replace-import (users kept) works for 2 users + no console errors + light/dark screenshot.
 
 ---
@@ -201,3 +208,11 @@ CREATE INDEX IF NOT EXISTS idx_task_assignee ON task(assignee_id);
 ## 7. Deferred
 
 Per-project gradient editor, Cycles/Pins UI, Liquid Glass, native menus, API tokens/CLI, SSO, per-project sharing, estimates/subtasks/attachments, realtime sockets, email/push for watchers, Postgres.
+Timeline drag-to-reschedule + month grid (Timeline v1 is read + click; dates edited in Details).
+
+## 8. Post-spec additions (implemented, not in v2.1 plan)
+
+- **Timeline** (cross-project Gantt, frontend-only on `GET /api/state`): 2/4/6/8-week window, `Group: Project/Person`, `Person: Everyone/Me/Unassigned/<user>`, `Project` filter, `Hide done`/`Overdue`, scheduled bars (`start||due → due||start`) + unscheduled tray. Prefs `plank-timeline`, nav `plank-nav`.
+- **New-task dialog**: full create form (lane/type/priority/assignee/start/due/module/labels/notes), not just title.
+- **Shortcuts**: `Ctrl+/` + `Alt+N` as `Ctrl+N` fallbacks (browser-reserved), `?` help dialog, sidebar collapse (`⌘S`/`Ctrl+S`).
+- **Shell**: overlay task panel (never squeezes board), `?` shortcuts dialog, `--ctx` context accent, hue-sorted accent/label pickers.

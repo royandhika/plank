@@ -1,21 +1,21 @@
-# MyBoard v2.1 — Product Document
+# Plank — Product Document
 
-Audience: a new team member or evaluator who needs to understand what MyBoard is, how it behaves, and what has been verified.
+Audience: a new team member or evaluator who needs to understand what Plank is, how it behaves, and what has been verified.
 
 ---
 
-## 1. What MyBoard is
+## 1. What Plank is
 
-**One-liner:** MyBoard is a small, self-hosted team board — one workspace shared by the whole team, backed by one SQLite file and cookie sign-in.
+**One-liner:** Plank is a small, self-hosted team board — one workspace shared by the whole team, backed by one SQLite file and cookie sign-in.
 
-MyBoard v2.1 is a multi-user web service built on the OpenBoard web frontend. It is intentionally lean:
+Plank (built from the OpenBoard web frontend, formerly documented as MyBoard v2.1) is intentionally lean:
 
 - **Self-hosted, single team.** One server and one SQLite database. Every logged-in user sees the same projects and tasks. There is no per-project sharing or invitation model.
-- **Cookie authentication only.** Login creates an `HttpOnly`, `SameSite=Lax` cookie named `mb_session`. The first account created becomes `admin`; everyone else is a `member`.
+- **Cookie authentication only.** Login creates an `HttpOnly`, `SameSite=Lax` cookie named `plank_session` (legacy `mb_session` also accepted). The first account created becomes `admin`; everyone else is a `member`.
 - **Zero npm dependencies, no build step.** The server uses Node's built-in SQLite and serves a plain HTML/CSS/JS frontend. Node.js 22.5 or newer is required.
 - **Keyboard-first and live across tabs.** `⌘K`/`Ctrl+K` search, `⌘N`/`Ctrl+N` new item, a 3-second revision poll, and full JSON export/import.
 
-> Naming note: the setup screen says **“Set up MyBoard”**, while the application chrome in the captured screenshots still carries the upstream **OpenBoard** name. These captures are from the MyBoard v2.1 build; the product is the same application described here.
+> Naming note: the setup screen says **“Set up Plank”** and the app chrome says **Plank** (sidebar logo, auth hero, titles). Legacy docs/screenshots may still say **MyBoard** or **OpenBoard** — same application, renamed (legacy cookie/env/DB/export/localStorage names are still accepted as fallbacks).
 
 ### How to run it
 
@@ -25,7 +25,7 @@ From the repository root:
 docker compose up -d --build
 ```
 
-Open **http://localhost:4173**. The first visit shows the **Set up MyBoard** form. The first account you create becomes the `admin`.
+Open **http://localhost:4173**. The first visit shows the **Set up Plank** form. The first account you create becomes the `admin`. If `ADMIN_USERNAME` + `ADMIN_PASSWORD` are set (`.env` / environment) and the DB is empty, that admin is seeded on boot instead — see `openboard-web/README.md`.
 
 Useful Docker commands:
 
@@ -37,20 +37,20 @@ docker compose down -v       # stop and delete the data volume (irreversible)
 PORT=4183 docker compose up -d   # change host port; container still listens on 4173
 ```
 
-Data lives in the `myboard-data` Docker volume (`/data/openboard.sqlite` plus `/data/backups/`). A bare-metal run is also supported:
+Data lives in the `plank-data` Docker volume (`/data/plank.sqlite` plus `/data/backups/`). A bare-metal run is also supported:
 
 ```bash
 cd openboard-web
 npm start        # http://127.0.0.1:4173
 ```
 
-Environment variables: `PORT` (default `4173`), `HOST` (default `127.0.0.1`; use `0.0.0.0` for LAN access), `OPENBOARD_STORE` (full SQLite path), `OPENBOARD_DATA` (data directory), and `COOKIE_SECURE=1` (adds `Secure` to the session cookie behind HTTPS).
+Environment variables: `PORT` (default `4173`), `HOST` (default `127.0.0.1`; use `0.0.0.0` for LAN access), `PLANK_STORE` (full SQLite path, legacy `OPENBOARD_STORE` accepted), `PLANK_DATA` (data directory, legacy `OPENBOARD_DATA` accepted), `COOKIE_SECURE=1` (adds `Secure` to the session cookie behind HTTPS), and optional `ADMIN_USERNAME` / `ADMIN_DISPLAY_NAME` / `ADMIN_PASSWORD` (seed the first admin on an empty DB; ignored afterwards).
 
 ---
 
 ## 2. Roles and sharing model
 
-MyBoard has **one workspace and one sharing scope**: every non-disabled user can see and edit every project and task. There are no private projects, project memberships, or per-project invites in v1.
+Plank has **one workspace and one sharing scope**: every non-disabled user can see and edit every project and task. There are no private projects, project memberships, or per-project invites in v1.
 
 | Concept | Behavior |
 |---|---|
@@ -69,9 +69,9 @@ The admin-only **Users** entry appears in the sidebar only when the signed-in us
 
 ### Setup — first run
 
-![First-run setup card, “Set up MyBoard”](screens/01-setup.png)
+![First-run setup card, “Set up Plank”](screens/01-setup.png)
 
-**What you see.** A centered **“Set up MyBoard”** card on an empty board background: Username, Display name, Password, and a **Create admin account** button. Placeholder examples are `e.g. ana`, `e.g. Ana Silva`, and “At least 8 characters”.
+**What you see.** A centered **“Set up Plank”** card on an empty board background: Username, Display name, Password, and a **Create admin account** button. Placeholder examples are `e.g. ana`, `e.g. Ana Silva`, and “At least 8 characters”. (Older screenshots may show “Set up MyBoard” — same screen, renamed.)
 
 **What to notice.** This screen appears only when the server has zero users. It is an SPA view, not a separate server-rendered `/setup` route.
 
@@ -105,7 +105,7 @@ Cards show a type icon, task ID and priority bars, title, colored label and modu
 
 **What to notice.** Cards without an assignee show a grey `–`. A card with only one of start/due still shows the available date. Archived tasks do not appear on the board.
 
-**How to use it.** Drag cards between lanes or within a lane to reorder; the drop is persisted through the reorder API. Click a card to open the three-tab inspector. Use **＋ Add item** in a lane, or `⌘N` / `Ctrl+N`, to create a task. Use the top tabs to switch to List, Modules, Labels, or Overview.
+**How to use it.** Drag cards between lanes or within a lane to reorder; the drop is persisted through the reorder API (see `screens/17-drag-done.png` for the drop state). Click a card to open the three-tab inspector (overlay panel — it never squeezes the board; clicking outside closes it). Use **＋ Add item** in a lane, or `⌘N` / `Ctrl+N` (`Ctrl+/` / `Alt+N` also work where `Ctrl+N` is browser-reserved), to open the full **New work item** dialog (title, lane, type, priority, assignee, start/due, module, labels, notes). Use the top tabs to switch to List, Modules, Labels, or Overview.
 
 ---
 
@@ -115,9 +115,9 @@ Cards show a type icon, task ID and priority bars, title, colored label and modu
 
 **What you see.** The same board with a dark body, sidebar, lane backgrounds, and card surfaces. Chips, overdue dates, the assignee circle, and watcher count keep their contrast.
 
-**What to notice.** The theme control is the small button at the bottom-left of the sidebar. It cycles **system → dark → light**; the `body.dark` class is applied and the setting is stored per browser.
+**What to notice.** The theme control is the small button at the bottom-left of the sidebar. It cycles **system → dark → light**; the `body.dark` class is applied and the setting is stored per browser (`plank-dark`, legacy `ob-dark` migrated automatically).
 
-**How to use it.** Click the theme control until you reach the appearance you want. Settings live in `localStorage` (`ob-dark`), not on the server, so each browser/device keeps its own theme.
+**How to use it.** Click the theme control until you reach the appearance you want. Settings live in `localStorage` (`plank-dark`), not on the server, so each browser/device keeps its own theme. The full **Appearance** dialog (gear next to the theme button) adds `system/light/dark` + a 15-swatch accent picker (`plank-accent`); project colors use the same tokens plus a `--ctx` context accent that follows the open project.
 
 ---
 
@@ -191,10 +191,10 @@ Cards show a type icon, task ID and priority bars, title, colored label and modu
 
 **What you see.** A cross-project **Home** view for Bob:
 
-- **Assigned to me · 1** — OB-12.
-- **Watching · 1** — OB-12.
-- **Overdue · 19** across projects, with `…and 11 more`.
-- **Due this week** — empty, with “Nothing here — nice.”
+- **Assigned to me · 4** — OB-12, OB-5, OB-11, HOME-1.
+- **Watching · 4** — same four (assign + comment auto-watch).
+- **Overdue · 21** across projects, with `…and 13 more`.
+- **Due this week · 7** across projects.
 - **In progress · 10** across projects, with `…and 2 more`.
 
 Rows show the task ID, title, project name, and assignee initials where relevant.
@@ -212,13 +212,13 @@ Rows show the task ID, title, project name, and assignee initials where relevant
 **What you see.** A cross-project **Timeline** view (sidebar → **Timeline**), Gantt-style:
 
 - Toolbar: `‹ Today ›`, **Range** (`2 / 4 / 6 / 8 weeks`), **Group** (`Project / Person`), **Person** (`Everyone / Me / Unassigned / <user>`), **Project** (`All projects / <project>`), plus **Hide done** and **Overdue** toggles.
-- Range label: `2026-11-29 → 2026-12-26 · 14 scheduled · 25 unscheduled` — tasks with a start and/or due date that overlap the window, vs tasks with neither date.
+- Range label: `2026-11-29 → 2026-12-26 · 15 scheduled · 24 unscheduled` — tasks with a start and/or due date that overlap the window, vs tasks with neither date.
 - Header: day columns (`SU 29, MO 30, TU 1 Dec, WE 2 …`), weekends shaded, today (`SU 6`) highlighted with a vertical accent line.
-- Groups: `OpenBoard App`, `Personal Website`, `Home Renovation` (5 groups total in the capture), each with project icon, color dot, and task count.
+- Groups: `OpenBoard App`, `Personal Website`, `Home Renovation` (5 groups total in the capture: OB, WEB, HOME, JP, BLOG), each with project icon, color dot, and task count.
 - Bars: span `start_date || due_date → due_date || start_date` (single-day = pill). Color = project color. `done` is faded + strikethrough, `overdue` gets a red ring, bars cut at the window edge get square caps. Labels show assignee circle (`AD`, `BO`, `–`), ID (`OB-2`, `WEB-1`, `HOME-1`), and truncated title.
-- Bottom tray: **Unscheduled · 25 (no start / due date)** — e.g. `OB-17 Backlog page`, `WEB-2 Newsletter sign-up form` — click to open and set dates in Details.
+- Bottom tray: **Unscheduled · 24 (no start / due date)** — e.g. `OB-17 Backlog page`, `WEB-10 Contact page copy`, `HOME-10 Measure the kitchen` — click to open and set dates in Details.
 
-**What to notice.** Timeline is global: it reads all non-archived tasks, not just the current project. The **Person** filter is the “look at another user’s timeline” control — `Everyone` by default, pick `Bob` to see only Bob’s bars across all projects. `Group: Person` stacks people vertically to compare load. Filters combine (`Project + Person + Hide done + Overdue`). Prefs persist per browser in `localStorage ob-timeline` (`days, anchor, groupBy, assignee, projectFilter, hideDone, overdueOnly`); nav (`view=timeline`) persists in `ob-nav`. No backend change — it uses `GET /api/state` fields only.
+**What to notice.** Timeline is global: it reads all non-archived tasks, not just the current project. The **Person** filter is the “look at another user’s timeline” control — `Everyone` by default, pick `Bob` to see only Bob’s bars across all projects. `Group: Person` stacks people vertically to compare load. Filters combine (`Project + Person + Hide done + Overdue`). Prefs persist per browser in `localStorage plank-timeline` (`days, anchor, groupBy, assignee, projectFilter, hideDone, overdueOnly`; legacy `ob-timeline` migrated); nav (`view=timeline`) persists in `plank-nav` (legacy `ob-nav` migrated). No backend change — it uses `GET /api/state` fields only.
 
 **How to use it.** Click **Timeline** in the sidebar. Use `Range` and `‹ ›` to move the window, `Today` to recenter (today at ~25% from left). Pick **Person** to focus on one teammate, **Group** to regroup, click any row/bar to open the inspector (scroll position is preserved across the 3s `rev` refresh). Set dates in Details to move tasks from Unscheduled onto the bars.
 
@@ -228,7 +228,7 @@ Rows show the task ID, title, project name, and assignee initials where relevant
 
 ![Search palette with assignee:bob query and one grouped result](screens/10-search.png)
 
-**What you see.** The centered search palette over a dimmed board. The query is `assignee:bob`, and the result group is **OPENBOARD APP · OB** containing **OB-12 Smooth drop animation on the board**, with Bob's `BO` badge and lane `In Progress`.
+**What you see.** The centered search palette over a dimmed board. The query is `assignee:bob`, and the results are grouped by project — **OPENBOARD APP · OB** (OB-12, OB-11, OB-5) plus **HOME RENOVATION · HOME** (HOME-1) — 4 results total, each with Bob's `BO` badge and lane.
 
 **What to notice.** Search spans all projects. Qualifiers are parsed before word matching and removed from the remaining words:
 
@@ -249,9 +249,9 @@ Remaining words use AND semantics: every word must match somewhere, and at least
 
 ![Board filtered to one card with Assignee Bob, Watching, and Overdue active](screens/11-filters.png)
 
-**What you see.** The board narrowed to exactly one card — OB-12 — with **Assignee = Bob**, **👁 Watching** active, and **⏱ Overdue** active. Every other lane is empty but still visible with its **Add item** control.
+**What you see.** The board narrowed to exactly one card — OB-12 — with **Assignee = Bob**, **👁 Watching** active, and **⏱ Overdue** active. Every other lane is empty but still visible with its **Add item** control. (Bob has 4 assigned/watched tasks in this demo; only OB-12 is also overdue, so the three filters combine to one.)
 
-**What to notice.** Filters combine. OB-12 is assigned to Bob, watched by the signed-in admin, and past due, so it survives all three conditions. Filter state is persisted per browser in `localStorage` under `ob-filters`.
+**What to notice.** Filters combine. OB-12 is assigned to Bob, watched by the signed-in admin, and past due, so it survives all three conditions. Filter state is persisted per browser in `localStorage` under `plank-filters` (legacy `ob-filters` migrated).
 
 **How to use it.** Use the filter row above the board/list. Choose an assignee from **All / Me / Unassigned / <user>**, then toggle **Watching** and **Overdue**. The same state applies to Board and List. Reset the assignee to **All** and turn the toggles off to clear the view.
 
@@ -265,9 +265,9 @@ Remaining words use AND semantics: every word must match somewhere, and at least
 
 - **Progress** `7` with “7 of 22 done” and a progress bar.
 - **In progress** `4`.
-- **Overdue** `7`.
-- **Due this week** `0`.
-- **By assignee:** Admin `0`, Bob `1`, Unassigned `21`.
+- **Overdue** `8` (sample's 7 plus OB-6 patched to a past-due date in this demo).
+- **Due this week** `3` (OB-4, OB-5, OB-11 patched into the window).
+- **By assignee:** Admin `1`, Bob `3`, Unassigned `18`.
 - **Labels:** Feature `3/11 done`, Bug `0/1`, Design `1/7`, Rust `2/5`, Docs `1/2`.
 
 **What to notice.** The per-assignee breakdown is team-aware and sums to the board totals. Archived tasks are excluded. Label rows show completed/total rather than only totals.
@@ -344,24 +344,36 @@ Each row has edit (pencil) and delete (trash) controls, and a **New label** butt
 
 ### Export / import v9
 
-![Downloaded openboard-export.json payload in a JSON viewer](screens/16-export.png)
+![Downloaded plank-export.json payload in a JSON viewer](screens/16-export.png)
 
-**What you see.** The actual downloaded `openboard-export.json` opened in a JSON viewer, not an in-app dialog. The header reports **OpenBoard export v9 · openboard-export.json · 5 projects · 56 tasks · 2 comments**. The payload begins:
+**What you see.** The actual downloaded `plank-export.json` opened in a JSON viewer, not an in-app dialog. The header reports **Plank export v9 · plank-export.json · 5 projects · 56 tasks · 2 comments**. The payload begins:
 
 ```json
 {
-  "format": "openboard",
+  "format": "plank",
   "version": 9,
-  "exported_at": 1796530314767,
+  "exported_at": 1796541350320,
   "projects": [ ... ]
 }
 ```
 
-Each project carries its ID, name, key, icon, color, notes, archive/sort fields, and legacy `theme_*` fields for Mac-app compatibility (MyBoard ignores those theme fields on render).
+Each project carries its ID, name, key, icon, color, notes, archive/sort fields, and legacy `theme_*` fields for Mac-app compatibility (Plank ignores those theme fields on render).
 
-**What to notice.** **Export is a direct download — there is no export dialog.** The screenshot is the downloaded file, which is why it has no application chrome. The full export includes projects, lanes, labels, modules, tasks (including `assignee_id`, `assignee_username`, `start_date`, comment/watcher counts), comments, watchers, history, and a lightweight `users` list. Per-project export includes only referenced users. Passwords, salts, and session tokens are never exported. Separately, the server writes a full v9 backup to `data/backups/openboard-YYYY-MM-DD.json` on the first start of each day and keeps the newest seven.
+**What to notice.** **Export is a direct download — there is no export dialog.** The screenshot is the downloaded file, which is why it has no application chrome. The full export includes projects, lanes, labels, modules, tasks (including `assignee_id`, `assignee_username`, `start_date`, comment/watcher counts), comments, watchers, history, and a lightweight `users` list. Per-project export includes only referenced users. Passwords, salts, and session tokens are never exported. Separately, the server writes a full v9 backup to `data/backups/plank-YYYY-MM-DD.json` on the first start of each day and keeps the newest seven (legacy `openboard-*.json` files are pruned by the same rotation).
 
-**How to use it.** Click **Export** in the sidebar to download the full workspace as JSON. Use **Import** to load a v7/v8/v9 file and choose **replace** or **merge**. Older files default to `assignee = null`, `start_date = null`, and no comments/watchers; unknown usernames are skipped and reported in `warnings[]`. **Replace** wipes projects, lanes, labels, modules, tasks, task labels, task history, comments, and watchers, but never `app_user` or `session`. **Merge** upserts by ID.
+**How to use it.** Click **Export** in the sidebar to download the full workspace as JSON. Use **Import** to load a v7/v8/v9 file (`format: "plank"` or legacy `"openboard"`) and choose **replace** or **merge**. Older files default to `assignee = null`, `start_date = null`, and no comments/watchers; unknown usernames are skipped and reported in `warnings[]`. **Replace** wipes projects, lanes, labels, modules, tasks, task labels, task history, comments, and watchers, but never `app_user` or `session`. **Merge** upserts by ID.
+
+---
+
+### Drag state + shortcuts dialog
+
+![Board mid-drag with drop target highlighted](screens/17-drag-done.png)
+
+![Keyboard shortcuts dialog](screens/18-shortcuts.png)
+
+**What you see.** `17-drag-done.png` captures the board during/after a lane drag (drop target + order persisted via `POST /reorder`); `18-shortcuts.png` captures the `?` shortcuts dialog (same table as §4).
+
+**How to use it.** Drag as described in Board; press `?` in the header (or see §4) for the shortcut list. Both retaken 2026-12-06 (drag mid-air + shortcuts dialog).
 
 ---
 
@@ -372,7 +384,7 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 | Shortcut | Action | Context |
 |---|---|---|
 | `⌘K` / `Ctrl+K` | Open the search palette | Anywhere in the app |
-| `⌘N` / `Ctrl+N` | New item | Anywhere in the app |
+| `⌘N` / `Ctrl+N` / `Ctrl+/` / `Alt+N` | New work item (`Ctrl+N` is browser-reserved, so `Ctrl+/` and `Alt+N` are fallbacks) | Anywhere in the app |
 | `⌘0` / `Ctrl+0` | Go to Home | Anywhere in the app |
 | `⌘S` / `Ctrl+S` | Toggle the sidebar | Anywhere in the app |
 | `Esc` | Close search, then modal, then task panel (first matching layer) | Global |
@@ -381,7 +393,7 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 | `⌘Enter` / `Ctrl+Enter` | Post a comment | Comments composer |
 | `Enter` | Commit inline title edit / submit small forms | Title field, create-project and create-item forms |
 
-**On-screen help.** The `?` button in the header opens the same shortcut reference as a dialog, so the list is discoverable without this document.
+**On-screen help.** The `?` button in the header opens the same shortcut reference as a dialog (`screens/18-shortcuts.png`), so the list is discoverable without this document. If no project is selected, New-item shows a toast prompting to select one first.
 
 **Live updates.** Every mutation bumps an in-memory `rev` counter. The browser polls `GET /api/rev` every **3 seconds**; if the revision changed, it refetches `GET /api/state`. This keeps multiple tabs and users in sync without realtime sockets.
 
@@ -396,14 +408,15 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 ### Storage
 
 - **Engine:** SQLite in WAL mode with foreign keys on and a 5-second busy timeout.
-- **Location:** `data/openboard.sqlite` for bare-metal runs, or `/data/openboard.sqlite` in the Compose volume (`myboard-data`). Override with `OPENBOARD_STORE`; set the directory with `OPENBOARD_DATA`.
+- **Location:** `data/plank.sqlite` for bare-metal runs, or `/data/plank.sqlite` in the Compose volume (`plank-data`). Override with `PLANK_STORE`; set the directory with `PLANK_DATA`. Legacy `OPENBOARD_STORE`/`OPENBOARD_DATA` and `data/openboard.sqlite` (auto-migrated when `plank.sqlite` is absent) are still accepted.
 - **Scope:** one file holds projects, lanes, labels, modules, tasks, task history, users, sessions, comments, and watchers.
 - **Sizing:** intended for fewer than ~20 users and ~10k tasks. Move to Postgres beyond ~25 concurrent writers.
+- **Fresh boot:** an empty DB gets a `My First Project` (Backlog/To Do/In Progress/Done) so the UI is never an empty screen.
 
 ### Backups
 
-- On server start, if there is no backup for today, the server writes a full v9 export to `data/backups/openboard-YYYY-MM-DD.json`.
-- The newest **7** daily backups are kept.
+- On server start, if there is no backup for today, the server writes a full v9 export to `data/backups/plank-YYYY-MM-DD.json`.
+- The newest **7** daily backups are kept (both `plank-*` and legacy `openboard-*` match the rotation).
 - Backup files contain the same workspace data as the export, including the lightweight `users` list, but never password hashes, salts, or session tokens.
 
 ### Export / import safety
@@ -419,7 +432,7 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 
 ### Settings and privacy
 
-- Appearance and filter settings are **browser-local only**: `ob-dark` (`system` / `1` / `0`), `ob-accent`, and `ob-filters` in `localStorage`. They are not stored on the server, not included in exports, and do not follow a user to another browser.
+- Appearance and filter settings are **browser-local only**: `plank-dark` (`system` / `1` / `0`), `plank-accent`, `plank-filters`, `plank-timeline`, and `plank-nav` in `localStorage` (legacy `ob-*` keys migrated automatically). They are not stored on the server, not included in exports, and do not follow a user to another browser.
 - Passwords are hashed with scrypt; only hashes and salts are stored server-side.
 - Sessions are server-side, revocable rows referenced by an `HttpOnly` cookie.
 - Login attempts are rate-limited in memory to 10 per minute per IP (no proxy handling in v1).
@@ -429,33 +442,37 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 
 ## 6. QA status
 
-### Result recorded during testing
+### Current result (2026-12-06, screenshots retaken ~14:15 UTC)
 
-`docs/test-results.json` contains **21 checks: 20 pass, 1 fail**. The one failure was the auth form posting to `/api/api/auth/*`. It has since been fixed and re-verified (details below), so the current effective result is **21/21**.
+`bash openboard-web/test.sh` → **`ALL PASS`** (throwaway `/tmp` stores, 2-user flow: register-admin → add-user → assign/start → validation → comments/edit-window → watch → `assignee:me`/`is:watching` search → export v9 → replace-import keeps users).
+
+Screenshots in `docs/screens/` were retaken 2026-12-06 at 1440×900 against a deterministic demo DB: `openboard/samples/sample-data.json` (5 projects / 56 tasks) + admin/bob, OB-12 assigned to Bob with start `2026-11-28`/due `2026-12-02` and 2 comments (admin + Bob, 2 watchers), BLOG-1 archived, plus 12 Timeline patches (start/due Dec 2026, mixed assignees: OB-4/5/6/11/15, WEB-1/2, HOME-1/2, JP-1/2, BLOG-2).
+
+Historical UI pass below is retained as evidence. `docs/test-results.json` originally recorded **21 checks: 20 pass, 1 fail** (auth `/api/api/*` double-prefix). That bug is fixed and re-verified — effective **21/21** — and the JSON entry has been updated to `pass: true` with the fix note.
 
 | # | Check | Result | Evidence |
 |---:|---|---|---|
-| 1 | First-run setup view | Pass | “Set up MyBoard” card rendered at 1440×900 on a fresh server. |
+| 1 | First-run setup view | Pass | “Set up Plank” card rendered at 1440×900 on a fresh server (older notes say “Set up MyBoard” — same screen, renamed). |
 | 2 | Login view (logged out) | Pass | “Sign in” card rendered in a fresh incognito context; no app-shell leak. |
 | 3 | Auth form submit | **Found & fixed** | Originally posted to `/api/api/auth/*` → 401 “Login required.”; fixed in `app.js` and verified with a real headless-Chromium UI login, zero page errors. |
-| 4 | Admin session / shell boot | Pass | API-issued session cookie booted the full admin UI: 5 projects, Home, Archive, Users, Import/Export, Search, New item. |
-| 5 | Board / kanban | Pass | 5 lanes and 22 cards in the project; OB-12 showed assignee circle, dates, chips, and watcher count. |
-| 6 | Appearance: light mode | Pass | Default light rendering captured across board, list, inspectors, overview, modules, labels, archive, users. |
-| 7 | Appearance: dark mode | Pass | Theme cycled system → dark; `body.dark` applied and surfaces recolored. |
+| 4 | Admin session / shell boot | Pass | API-issued session cookie (`plank_session`) booted the full admin UI: 5 projects, Home, Archive, Users, Import/Export, Search, New item. |
+| 5 | Board / kanban | Pass | 5 lanes and 22 cards in the OB project (retaken 2026-12-06); OB-12 showed assignee circle, dates, chips, and watcher count. |
+| 6 | Appearance: light mode | Pass | Default light rendering recaptured across board, list, inspectors, overview, modules, labels, archive, users (retaken 2026-12-06). |
+| 7 | Appearance: dark mode | Pass | Theme set via `plank-dark`; `body.dark` applied and surfaces recolored (retaken 2026-12-06). |
 | 8 | List view | Pass | All 22 project tasks in the table, including OB-12 with owner badge and both dates. |
 | 9 | Inspector · Details | Pass | Editable title and metadata, assignee Bob, start/due dates, watching, labels, notes, Archive/Delete. |
 | 10 | Inspector · Comments | Pass | Two Markdown comments, author/time, Edit/Delete rules, composer with Post. |
 | 11 | Inspector · History | Pass | Three change entries with timestamps for assignee, start date, and due date. |
-| 12 | Home (Bob) | Pass | Assigned to me 1, Watching 1, Overdue 19, Due this week empty, In progress 10 across projects. |
-| 13 | Search palette | Pass | `assignee:bob` returned one grouped result, OB-12, with Bob badge and lane. |
-| 14 | Filter bar | Pass | Assignee Bob + Watching + Overdue narrowed the board to exactly OB-12; toggles showed active state. |
-| 15 | Project overview | Pass | Progress 7/22, In progress 4, Overdue 7, Due this week 0, by-assignee and label breakdowns. |
+| 12 | Home (Bob) | Pass | Assigned to me 4, Watching 4, Overdue 21, Due this week 7, In progress 10 across projects (retaken 2026-12-06; demo has 4 Bob tasks after Timeline patches). |
+| 13 | Search palette | Pass | `assignee:bob` returned 4 grouped results (OB-12, OB-11, OB-5 + HOME-1), each with Bob badge and lane (retaken 2026-12-06). |
+| 14 | Filter bar | Pass | Assignee Bob + Watching + Overdue narrowed the board to exactly OB-12 (only Bob task also overdue); toggles showed active state (retaken 2026-12-06). |
+| 15 | Project overview | Pass | Progress 7/22, In progress 4, Overdue 8, Due this week 3, by-assignee (Admin 1, Bob 3, Unassigned 18) and label breakdowns (retaken 2026-12-06). |
 | 16 | Modules view | Pass | 3 module cards with descriptions, progress bars, and click-to-filter hint. |
 | 17 | Labels view | Pass | 5 labels with color dots, counts, rename/color/delete controls, New label. |
 | 18 | Archive view | Pass | Archived BLOG-1 listed with project label and working Restore button. |
 | 19 | Users admin panel | Pass | Admin and bob listed; Add-a-user form, Save name, Disable, Reset password. |
-| 20 | Export / import | Pass | Real download of v9 JSON (5 projects, 56 tasks, 2 comments); replace import via API kept existing users. |
-| 21 | Console errors | Pass | No page errors or JS exceptions; only expected 401s and an aborted export GET (see below). |
+| 20 | Export / import | Pass | Real download of v9 JSON (`format: "plank"`, 5 projects, 56 tasks, 2 comments; retaken 2026-12-06 as a viewer excerpt); replace import via API kept existing users. |
+| 21 | Console errors | Pass | No page errors or JS exceptions; only expected 401s and an aborted export GET (see below). Screenshots retaken 2026-12-06 with zero page errors. |
 
 ### The auth bug: found during testing, then fixed
 
@@ -471,7 +488,16 @@ postJson(setup ? '/auth/register' : '/auth/login', body)
 
 `postJson` generates `/api/auth/register` or `/api/auth/login` once.
 
-**Verification.** A real headless-Chromium UI login was performed against the fixed build; the login completed and the page produced zero page errors. The test-results entry remains in the JSON as the historical failure record; this document marks it as found and fixed, not as an open bug.
+**Verification.** A real headless-Chromium UI login was performed against the fixed build; the login completed and the page produced zero page errors. `docs/test-results.json` now records this check as `pass: true`; the “found & fixed” narrative is kept here as history, not as an open bug.
+
+### Changes since that QA pass (already in this build)
+
+- **Plank rename:** cookie `plank_session`, env `PLANK_STORE`/`PLANK_DATA`, DB `plank.sqlite`, backups/exports `plank-*`, export `format: "plank"`, localStorage `plank-*`, Compose service/image/volume `plank`/`plank-data`. Legacy values still read/migrated.
+- **Admin seed:** `ADMIN_USERNAME`/`ADMIN_DISPLAY_NAME`/`ADMIN_PASSWORD` creates the first admin on an empty DB (`.env` supported); otherwise the setup view does.
+- **New-task dialog:** full form (lane/type/priority/assignee/start/due/module/labels/notes) instead of title-only.
+- **Shortcuts:** `Ctrl+/` + `Alt+N` fallbacks, `?` dialog (`screens/18-shortcuts.png`), sidebar collapse.
+- **Palettes:** 15 accent/project tokens (hue-sorted) + 36-hex label rainbow; `--ctx` context accent; overlay task panel.
+- `bash test.sh` re-run after all of the above → `ALL PASS`.
 
 ### Console-error notes
 
@@ -479,12 +505,12 @@ postJson(setup ? '/auth/register' : '/auth/login', body)
 - `GET /api/export` showing `net::ERR_ABORTED` is **expected** when the click starts an attachment download; the navigation is intentionally aborted by the browser.
 - No unexpected console errors were observed in the logged-in board, list, panel, search, filter, overview, modules, labels, archive, timeline, or users flows.
 
-### Post-QA addition: Timeline (cross-project Gantt)
+### Post-QA addition: Timeline (cross-project Gantt) — retaken 2026-12-06
 
-Added after the 21-check QA pass. Verified with a fresh headless-Chromium capture against sample data plus 12 patched tasks (start/due Dec 2026, mixed assignees):
+Retaken with the demo DB above (12 Timeline patches). Current capture:
 
 - `GET /api/state` returns `start_date/due_date/assignee_id` for bars; `node --check` clean; `bash test.sh` still `ALL PASS` (no backend change).
-- Screenshot `screens/19-timeline.png` (1440×900): 5 groups, 14 scheduled in `2026-11-29 → 2026-12-26`, 25 unscheduled, toolbar + today line + weekend shading + unscheduled tray all render, zero page errors.
+- Screenshot `screens/19-timeline.png` (1440×900, retaken 2026-12-06): 5 groups, 15 scheduled in `2026-11-29 → 2026-12-26`, 24 unscheduled, toolbar + today line + weekend shading + unscheduled tray all render, zero page errors.
 
 ### Known limitations
 
@@ -495,13 +521,13 @@ Added after the 21-check QA pass. Verified with a fresh headless-Chromium captur
 - **No per-project permissions or sharing.** One workspace, one member role plus the bootstrap admin.
 - **No realtime sockets.** Sync is the 3-second revision poll.
 - **No SSO/OAuth, no mobile apps, no user deletion** (disable instead).
-- **Browser-local settings.** Theme, accent, filters, timeline prefs, and nav are not server-synced and are not part of exports/backups.
+- **Browser-local settings.** Theme, accent, filters, timeline prefs, and nav (`plank-*`, legacy `ob-*` migrated) are not server-synced and are not part of exports/backups.
 
 ---
 
 ## 7. Deferred / non-goals
 
-The following are explicitly out of scope for v2.1 (SPEC §7, plus the v1 non-goals):
+The following are explicitly out of scope for v2.1 (SPEC §7–§8, plus the v1 non-goals):
 
 - Per-project gradient editor.
 - Cycles and Pins UI (data is preserved on import/export, but there is no UI).
