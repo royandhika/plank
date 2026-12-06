@@ -33,6 +33,13 @@ const COLOR_TOKENS = {
   orange: '#E6A23C', pink: '#F25BA0', purple: '#A855F7', red: '#D0453A',
   yellow: '#EAB308', lime: '#84CC16', emerald: '#10B981', fuchsia: '#D946EF', rose: '#F43F5E', slate: '#64748B',
 };
+// Accent/project picker order: hue-sorted rainbow (red → rose), neutrals last.
+// COLOR_TOKENS stays the source of truth; this only controls display order.
+const ACCENT_ORDER = ['red', 'orange', 'yellow', 'lime', 'green', 'emerald', 'teal', 'cyan', 'blue', 'indigo', 'purple', 'fuchsia', 'pink', 'rose', 'slate'];
+function accentEntries() {
+  const rest = Object.keys(COLOR_TOKENS).filter(k => !ACCENT_ORDER.includes(k)).sort();
+  return [...ACCENT_ORDER, ...rest].map(name => [name, COLOR_TOKENS[name]]).filter(([, hex]) => hex);
+}
 // Label palette: deliberately larger than the accent picker (15) so labels can
 // stay distinct across a project. Must stay hex-only — backend stores #RRGGBB.
 const LABEL_COLORS = [
@@ -1646,7 +1653,7 @@ function openShortcuts() {
 
 function colorSwatches(container, selected) {
   let color = selected || 'cyan';
-  Object.entries(COLOR_TOKENS).forEach(([name, hex]) => {
+  accentEntries().forEach(([name, hex]) => {
     const sw = el('button', 'swatch' + (name === color ? ' on' : ''));
     sw.style.background = hex;
     sw.title = name;
@@ -1850,7 +1857,7 @@ function openAppearance() {
     renderUserBox();
   };
   const wrap = $('#ap-colors');
-  Object.entries(COLOR_TOKENS).forEach(([name, hex]) => {
+  accentEntries().forEach(([name, hex]) => {
     const sw = el('button', 'swatch' + (name === S.accent ? ' on' : ''));
     sw.style.background = hex;
     sw.title = name;
