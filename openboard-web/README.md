@@ -1,7 +1,7 @@
-# OpenBoard Web — MyBoard v2.1
+# Plank
 
-A self-hosted team board: one workspace, one SQLite file, cookie sign-in. A web clone of
-[OpenBoard](https://github.com/igorsyrbu/openboard) turned into a small multi-user server.
+A self-hosted team board: one workspace, one SQLite file, cookie sign-in.
+Renamed from OpenBoard Web / MyBoard v2.1.
 
 No npm packages, no build step. Node's built-in SQLite plus a plain HTML/CSS/JS frontend.
 
@@ -15,22 +15,25 @@ npm start            # or: node --experimental-sqlite server.js
 ```
 
 ```
-OpenBoard Web running at http://127.0.0.1:4173
-Data file: …/openboard-web/data/openboard.sqlite
+Plank running at http://127.0.0.1:4173
+Data file: …/openboard-web/data/plank.sqlite
 ```
 
 Open **http://localhost:4173**. The first visit shows a **setup** form: the first account you
 create becomes the `admin`. Everyone else you add signs in as a `member`.
 
+If a legacy `data/openboard.sqlite` is present, it is used automatically when no
+`plank.sqlite` exists yet.
+
 ### Environment
 
-| Variable           | Default                        | Meaning                                             |
-| ------------------ | ------------------------------ | --------------------------------------------------- |
-| `PORT`             | `4173`                         | HTTP port                                           |
-| `HOST`             | `127.0.0.1`                    | Bind address (`0.0.0.0` to expose on the LAN)       |
-| `OPENBOARD_STORE`  | `<data>/openboard.sqlite`      | Full path to the SQLite file                        |
-| `OPENBOARD_DATA`   | `./data`                       | Data directory (holds the DB and `backups/`)        |
-| `COOKIE_SECURE=1`  | off                            | Add `Secure` to the session cookie (use behind HTTPS) |
+| Variable         | Default                    | Meaning                                             |
+| ---------------- | -------------------------- | --------------------------------------------------- |
+| `PORT`           | `4173`                     | HTTP port                                           |
+| `HOST`           | `127.0.0.1`                | Bind address (`0.0.0.0` to expose on the LAN)       |
+| `PLANK_STORE`    | `<data>/plank.sqlite`      | Full path to the SQLite file (legacy `OPENBOARD_STORE` still accepted) |
+| `PLANK_DATA`     | `./data`                   | Data directory (holds the DB and `backups/`) (legacy `OPENBOARD_DATA` still accepted) |
+| `COOKIE_SECURE=1`| off                        | Add `Secure` to the session cookie (use behind HTTPS) |
 
 ```bash
 PORT=8080 HOST=0.0.0.0 npm start
@@ -41,7 +44,7 @@ PORT=8080 HOST=0.0.0.0 npm start
 Needs Docker + Compose v2. From the repo root:
 
 ```bash
-docker compose up -d --build   # switch on  (builds myboard:latest, starts on :4173)
+docker compose up -d --build   # switch on  (builds plank:latest, starts on :4173)
 docker compose ps              # check it
 docker compose logs -f         # watch logs
 docker compose down            # switch off (data is kept)
@@ -49,7 +52,7 @@ docker compose down            # switch off (data is kept)
 
 Open **http://localhost:4173**. First visit shows the **setup** form (first account → `admin`).
 
-- Data lives in the `myboard-data` volume (`/data`: `openboard.sqlite` + `backups/`), so
+- Data lives in the `plank-data` volume (`/data`: `plank.sqlite` + `backups/`), so
   `down` / `up` cycles and image rebuilds keep everything. To start over for real:
   `docker compose down -v` (deletes the volume).
 - Change the host port: `PORT=4183 docker compose up -d` (the container always listens
@@ -58,8 +61,8 @@ Open **http://localhost:4173**. First visit shows the **setup** form (first acco
   (`docker-compose.yml` passes `COOKIE_SECURE` through if set in your shell.)
 
 What runs: `openboard-web/Dockerfile` (`node:22-alpine`, zero npm deps, `HOST=0.0.0.0`,
-`OPENBOARD_DATA=/data`). No bind-mount of `./data` — the named volume is the source
-of truth when running under Compose.
+`PLANK_DATA=/data`). No bind-mount of `./data` — the named volume is the source
+of truth when running under Compose. The Compose service is `plank` in `../docker-compose.yml`.
 
 To try it with test data, use **Import** in the sidebar and pick
 `../openboard/samples/sample-data.json` (a v7 export). Data moves in and out through the
@@ -67,9 +70,9 @@ JSON export/import, which is compatible with the Mac app.
 
 ## Accounts and auth
 
-- **Cookie sessions only.** Login sets an `HttpOnly`, `SameSite=Lax` cookie `mb_session`
+- **Cookie sessions only.** Login sets an `HttpOnly`, `SameSite=Lax` cookie `plank_session`
   (`Secure` when `COOKIE_SECURE=1`). Sessions live in the database (30-day sliding) and are
-  revocable. There are **no API tokens and no CLI** in v1.
+  revocable. There are **no API tokens and no CLI** in v1. (Legacy `mb_session` is accepted.)
 - First `POST /api/auth/register` (only while there are zero users) creates the `admin`.
   Later registrations return `403`; the admin adds people with the users API.
 - `admin` can list, create and edit users: change display name, reset password, disable.
@@ -93,7 +96,9 @@ JSON export/import, which is compatible with the Mac app.
 - **Watchers**: create, assign and comment auto-watch; toggle with the eye button. Powers
   `is:watching`, the Home "Watching" section and the card eye count (no email/push in v1).
 - **Home** across every project: `Assigned to me`, `Watching`, then overdue / due this week /
-  in progress. **Overview** adds a per-assignee breakdown. **List**, **Modules**, **Labels**,
+  in progress. **Timeline** cross-project Gantt: 2/4/6/8-week window, `Group: Project/Person`,
+  `Person: Everyone/Me/Unassigned/<user>` to look at another user's timeline, `Project` filter,
+  `Hide done` / `Overdue`, scheduled bars + unscheduled tray. **Overview** adds a per-assignee breakdown. **List**, **Modules**, **Labels**,
   **Archive** with restore.
 - **⌘K search** across all projects. Every word must match somewhere; ranked like the original.
   Qualifiers: `assignee:me`, `assignee:<username>`, `is:watching`, `is:overdue`.
@@ -104,20 +109,23 @@ JSON export/import, which is compatible with the Mac app.
 ## Appearance and settings
 
 Global appearance lives in the **browser's `localStorage`**, not on the server:
-`ob-dark` (`system` | `1` | `0`), `ob-accent`, and the saved board filters `ob-filters`.
-Each browser/device keeps its own theme. No server settings table.
+`plank-dark` (`system` | `1` | `0`), `plank-accent`, saved board filters `plank-filters`,
+timeline prefs `plank-timeline` (`days, anchor, groupBy, assignee, projectFilter, hideDone, overdueOnly`),
+and nav `plank-nav` (`view, projectId`).
+Each browser/device keeps its own theme. No server settings table. (Legacy `ob-*` keys are
+migrated automatically.)
 
 ## Export / import (v9)
 
-Exports are `format: "openboard", version: 9` and include projects, lanes, labels, modules,
+Exports are `format: "plank", version: 9` and include projects, lanes, labels, modules,
 tasks (with `assignee_id` / `assignee_username`, `start_date`, counts), comments, watchers,
 history, and a lightweight `users` list. Per-project export includes only referenced users.
-**Passwords, salts and session tokens are never exported.** Import accepts v7/v8/v9; old files
+**Passwords, salts and session tokens are never exported.** Import accepts openboard v7/v8/v9; old files
 get `assignee = null`, `start_date = null`, no comments/watchers. Unknown usernames are skipped
 and reported in `warnings[]`. `replace` wipes projects/tasks/comments/watchers but **never**
 `app_user` or `session`; `merge` upserts by id.
 
-On server start, a daily backup is written to `data/backups/openboard-YYYY-MM-DD.json` (full
+On server start, a daily backup is written to `data/backups/plank-YYYY-MM-DD.json` (full
 v9 export, newest 7 kept). `data/` is git-ignored.
 
 ## Caveats
@@ -150,11 +158,11 @@ server.js        HTTP server: static frontend + JSON API under /api, auth, cooki
 store.js         SQLite data layer — rules from the Rust core plus users/sessions,
                  comments, watchers, assignee/start date, search, v9 export/import
 public/          index.html, styles.css, app.js — the whole frontend, no build
-data/            openboard.sqlite + backups/ (created on first run; git-ignored;
-                 only used for bare-metal runs — Compose uses the myboard-data volume)
+data/            plank.sqlite + backups/ (created on first run; git-ignored;
+                 only used for bare-metal runs — Compose uses the plank-data volume)
 test.sh          end-to-end API harness
-Dockerfile       node:22-alpine image (zero deps), OPENBOARD_DATA=/data
-../docker-compose.yml   one-service stack: build, port, env, myboard-data volume
+Dockerfile       node:22-alpine image (zero deps), PLANK_DATA=/data
+../docker-compose.yml   one-service stack: build, port, env, plank-data volume
 ```
 
 ## API
@@ -214,10 +222,10 @@ DELETE /api/tasks/:id/watch      -> {watching:false}
 # search / export / import
 GET    /api/search?q=&limit=     {results}  (qualifiers: assignee:me|username,
                                              is:watching, is:overdue)
-GET    /api/export[?project=]    OpenBoard v9 JSON download
+GET    /api/export[?project=]    Plank v9 JSON download
 POST   /api/import               {json, mode: replace|merge} -> {projects, tasks, warnings, state}
 ```
 
 ## License
 
-MIT, like OpenBoard.
+MIT.

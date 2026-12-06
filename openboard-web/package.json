@@ -1,7 +1,7 @@
 {
-  "name": "openboard-web",
+  "name": "plank",
   "version": "1.0.0",
-  "description": "A web clone of OpenBoard (the Mac project manager) that runs as a local web service.",
+  "description": "Plank — a small self-hosted team board (web service).",
   "main": "server.js",
   "scripts": {
     "start": "node --experimental-sqlite server.js",

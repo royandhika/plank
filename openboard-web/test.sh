@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# MyBoard v2.1 test harness (Epic 0.1 baseline + Epic 0.2 flow).
+# Plank test harness (v2.1 flow).
 #
 # Dependencies: bash, curl, node >= 22.5, python3 (stdlib JSON asserts). No jq.
 # Usage:        bash test.sh            # PORT defaults to 4179, falls back upward if busy
-# Env:          PORT / OPENBOARD_STORE are overridden for the run.
+# Env:          PORT / PLANK_STORE are overridden for the run.
+#               (PLANK_STORE primary; OPENBOARD_STORE legacy fallback accepted by server.)
 #
 # Baseline (Epic 0.1) is exercised against a throwaway store, then the main
 # flow (Epic 0.2) runs against a fresh store. Endpoints that do not exist yet
@@ -16,12 +17,12 @@ cd "$BASE_DIR"
 
 HOST="127.0.0.1"
 PORT="${PORT:-4179}"
-COOKIE="/tmp/mb-cookiejar"
-BODY_FILE="/tmp/mb-body.json"
-BASELINE_STORE="/tmp/mb-baseline.sqlite"
-TEST_STORE="/tmp/mb-test.sqlite"
-BASELINE_LOG="/tmp/mb-baseline.log"
-TEST_LOG="/tmp/mb-test.log"
+COOKIE="/tmp/plank-cookiejar"
+BODY_FILE="/tmp/plank-body.json"
+BASELINE_STORE="/tmp/plank-baseline.sqlite"
+TEST_STORE="/tmp/plank-test.sqlite"
+BASELINE_LOG="/tmp/plank-baseline.log"
+TEST_LOG="/tmp/plank-test.log"
 SAMPLE="$BASE_DIR/../openboard/samples/sample-data.json"
 
 SERVER_PID=""
@@ -105,7 +106,7 @@ start_server() { # start_server STORE PORT LOG
   local store="$1" port="$2" log="$3"
   rm -f "$store" "$store-wal" "$store-shm"
   PORT="$port"
-  OPENBOARD_STORE="$store" PORT="$port" HOST="$HOST" \
+  PLANK_STORE="$store" PORT="$port" HOST="$HOST" \
     node --experimental-sqlite server.js >"$log" 2>&1 &
   SERVER_PID=$!
 }
@@ -142,7 +143,7 @@ PY
 # Epic 0.1 — baseline freeze (current code, auth-aware so it survives v2)
 # ===========================================================================
 echo "==================================================================="
-echo "MyBoard v2.1 test harness"
+echo "Plank test harness"
 echo "baseline store: $BASELINE_STORE"
 echo "test store:     $TEST_STORE"
 echo "==================================================================="
@@ -330,9 +331,9 @@ else
 fi
 
 if [ "$COMMENT_OK" = "1" ]; then
-  OPENBOARD_STORE="$TEST_STORE" COMMENT_ID="$COMMENT_ID" node --experimental-sqlite -e '
+  PLANK_STORE="$TEST_STORE" COMMENT_ID="$COMMENT_ID" node --experimental-sqlite -e '
     const { DatabaseSync } = require("node:sqlite");
-    const db = new DatabaseSync(process.env.OPENBOARD_STORE);
+    const db = new DatabaseSync(process.env.PLANK_STORE);
     db.exec("PRAGMA busy_timeout = 5000");
     db.prepare("UPDATE comment SET created_at = ? WHERE id = ?")
       .run(Date.now() - 16 * 60 * 1000, process.env.COMMENT_ID);

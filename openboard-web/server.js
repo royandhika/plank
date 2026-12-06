@@ -1,6 +1,6 @@
-// OpenBoard Web — a small HTTP server: static frontend plus a JSON API.
+// Plank — a small HTTP server: static frontend plus a JSON API.
 // Run:  node --experimental-sqlite server.js   (or: npm start)
-// Data: ./data/openboard.sqlite, or set OPENBOARD_STORE.
+// Data: ./data/plank.sqlite, or set PLANK_STORE (OPENBOARD_* still accepted for migration).
 'use strict';
 
 const http = require('node:http');
@@ -11,8 +11,16 @@ const { Store, ValidationError, NotFoundError } = require('./store');
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '127.0.0.1';
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const DATA_DIR = process.env.OPENBOARD_DATA || path.join(__dirname, 'data');
-const STORE_PATH = process.env.OPENBOARD_STORE || path.join(DATA_DIR, 'openboard.sqlite');
+const DATA_DIR = process.env.PLANK_DATA || process.env.OPENBOARD_DATA || path.join(__dirname, 'data');
+let STORE_PATH = process.env.PLANK_STORE || process.env.OPENBOARD_STORE || path.join(DATA_DIR, 'plank.sqlite');
+// Migrate an existing OpenBoard data file in place instead of starting empty.
+if (STORE_PATH.endsWith('plank.sqlite') && !fs.existsSync(STORE_PATH)) {
+  const legacyPath = path.join(DATA_DIR, 'openboard.sqlite');
+  if (fs.existsSync(legacyPath)) {
+    STORE_PATH = legacyPath;
+    console.log(`Migrating legacy data file: ${legacyPath}`);
+  }
+}
 
 fs.mkdirSync(path.dirname(STORE_PATH), { recursive: true });
 const store = new Store(STORE_PATH);
@@ -49,6 +57,7 @@ function readBody(req) {
 // ---- cookies + auth helpers ----------------------------------------------
 
 function parseCookies(req) {
+  // Reads every cookie, so both plank_session and legacy mb_session are available.
   const out = {};
   const raw = req.headers.cookie;
   if (!raw) return out;
@@ -65,7 +74,7 @@ function parseCookies(req) {
 }
 
 function sessionCookie(token, maxAge) {
-  let cookie = `mb_session=${token}; HttpOnly; Path=/; SameSite=Lax`;
+  let cookie = `plank_session=${token}; HttpOnly; Path=/; SameSite=Lax`;
   if (maxAge !== undefined) cookie += `; Max-Age=${maxAge}`;
   if (process.env.COOKIE_SECURE === '1') cookie += '; Secure';
   return cookie;
@@ -80,7 +89,8 @@ function publicUser(user) {
 
 // Returns { token, user } for a valid, non-expired session of an active user.
 function authenticate(req) {
-  const token = parseCookies(req).mb_session;
+  const cookies = parseCookies(req);
+  const token = cookies.plank_session || cookies.mb_session; // mb_session is the legacy name
   if (!token) return null;
   const session = store.getSession(token);
   if (!session || !session.user || session.user.disabled) return null;
@@ -134,12 +144,12 @@ function localDate() {
 
 function backupOncePerDay() {
   const dir = path.join(DATA_DIR, 'backups');
-  const file = path.join(dir, `openboard-${localDate()}.json`);
+  const file = path.join(dir, `plank-${localDate()}.json`);
   if (fs.existsSync(file)) return;
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(store.exportAll(), null, 2));
   const files = fs.readdirSync(dir)
-    .filter(name => /^openboard-\d{4}-\d{2}-\d{2}\.json$/.test(name))
+    .filter(name => /^(plank|openboard)-\d{4}-\d{2}-\d{2}\.json$/.test(name))
     .sort();
   while (files.length > 7) {
     const oldest = files.shift();
@@ -323,7 +333,7 @@ async function api(req, res, url) {
         const project = url.searchParams.get('project');
         const pid = project ? store.project(project).id : null;
         const data = store.exportAll(pid);
-        const name = pid ? `openboard-${store.project(pid).key.toLowerCase()}` : 'openboard';
+        const name = pid ? `plank-${store.project(pid).key.toLowerCase()}` : 'plank';
         return reply(200, JSON.stringify(data, null, 2), {
           'Content-Disposition': `attachment; filename="${name}-export.json"`,
         });
@@ -375,6 +385,6 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`OpenBoard Web running at http://${HOST}:${PORT}`);
+  console.log(`Plank running at http://${HOST}:${PORT}`);
   console.log(`Data file: ${STORE_PATH}`);
 });

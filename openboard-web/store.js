@@ -1,5 +1,5 @@
-// OpenBoard Web — data layer.
-// A SQLite-backed re-implementation of the OpenBoard Rust core (core/src/store.rs, db.rs)
+// Plank — data layer.
+// A SQLite-backed re-implementation of the Plank core (core/src/store.rs, db.rs)
 // with the same rules: lanes define status, task ids are KEY-number and never reused,
 // every edit is recorded in the task's history, archived tasks stay out of board and search.
 'use strict';
@@ -13,7 +13,7 @@ const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'];
 const PRIORITY_LABEL = { none: 'No priority', low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent' };
 const KINDS = ['task', 'bug', 'feature', 'improvement'];
 const KIND_LABEL = { task: 'Task', bug: 'Bug', feature: 'Feature', improvement: 'Improvement' };
-const PROJECT_COLORS = ['indigo', 'blue', 'teal', 'green', 'orange', 'pink', 'purple', 'red'];
+const PROJECT_COLORS = ['indigo', 'blue', 'teal', 'green', 'orange', 'pink', 'purple', 'red', 'yellow', 'lime', 'emerald', 'fuchsia', 'rose', 'slate'];
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS project (
@@ -1044,7 +1044,7 @@ class Store {
     return scored.slice(0, limit).map(s => ({ ...this.taskOut(s.task), project_key: s.project_key }));
   }
 
-  // ---- export and import, in OpenBoard's own file format ----
+  // ---- export and import, in Plank's own file format (accepts legacy OpenBoard files) ----
 
   exportUser(row) {
     return { id: row.id, username: row.username, display_name: row.display_name, created_at: row.created_at };
@@ -1075,7 +1075,7 @@ class Store {
     }
 
     return {
-      format: 'openboard',
+      format: 'plank',
       version: 9,
       exported_at: now(),
       projects: this.projects().filter(p => keep(p.id)),
@@ -1111,11 +1111,11 @@ class Store {
   importAll(json, mode = 'replace') {
     let file;
     try { file = typeof json === 'string' ? JSON.parse(json) : json; }
-    catch { invalid('This is not an OpenBoard export file (bad JSON).'); }
-    if (!file || file.format !== 'openboard' || !Array.isArray(file.projects)) {
-      invalid('This is not an OpenBoard export file.');
+    catch { invalid('This is not a Plank export file (bad JSON).'); }
+    if (!file || (file.format !== 'plank' && file.format !== 'openboard') || !Array.isArray(file.projects)) {
+      invalid('This is not a Plank export file.');
     }
-    if (Number(file.version) > 9) invalid(`This file is from a newer OpenBoard (format version ${file.version}).`);
+    if (Number(file.version) > 9) invalid(`This file is from a newer Plank (format version ${file.version}).`);
 
     const warnings = [];
     const userRows = this.db.prepare('SELECT id, username FROM app_user').all();

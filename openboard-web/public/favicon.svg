@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <style>.bar{fill:#1E293B}@media (prefers-color-scheme:dark){.bar{fill:#FFFFFF}}</style>
+  <rect class="bar" x="18" y="22" width="16" height="56" rx="5"/>
+  <rect class="bar" x="42" y="22" width="16" height="38" rx="5"/>
+  <rect class="bar" x="66" y="22" width="16" height="48" rx="5"/>
+</svg>

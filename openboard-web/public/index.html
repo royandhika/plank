@@ -3,8 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>OpenBoard Web</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%236E5BF0'/%3E%3Crect x='18' y='22' width='16' height='56' rx='5' fill='white'/%3E%3Crect x='42' y='22' width='16' height='38' rx='5' fill='white'/%3E%3Crect x='66' y='22' width='16' height='48' rx='5' fill='white'/%3E%3C/svg%3E">
+<title>Plank</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cstyle%3E.bar%7Bfill:%231E293B%7D@media (prefers-color-scheme:dark)%7B.bar%7Bfill:white%7D%7D%3C/style%3E%3Crect class='bar' x='18' y='22' width='16' height='56' rx='5'/%3E%3Crect class='bar' x='42' y='22' width='16' height='38' rx='5'/%3E%3Crect class='bar' x='66' y='22' width='16' height='48' rx='5'/%3E%3C/svg%3E">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/favicon.svg">
+<meta name="theme-color" content="#00ADE6">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -12,23 +18,24 @@
   <!-- Sidebar -->
   <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
-      <span class="app-logo">▤</span>
-      <span class="app-name">OpenBoard</span>
-      <button class="icon-btn" id="btn-new-project" title="New project">＋</button>
+      <span class="app-logo"><img src="/favicon-minimal.svg" alt="Plank"></span>
+      <span class="app-name">Plank</span>
+      <button class="icon-btn" id="btn-collapse" title="Hide sidebar (⌘S)" aria-label="Hide sidebar"><span class="icon"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></span></button>
     </div>
     <nav class="project-list" id="project-list"></nav>
+    <button class="new-project-btn" id="btn-new-project" title="New project"><span class="icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span>New project</span></button>
     <div class="sidebar-footer">
-      <button class="side-link" id="btn-home">⌂ <span>Home</span></button>
-      <button class="side-link" id="btn-archive">🗄 <span>Archive</span></button>
-      <button class="side-link" id="btn-users" style="display:none">👥 <span>Users</span></button>
+      <button class="side-link" id="btn-home"><span class="icon"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/></svg></span><span>Home</span></button>
+      <button class="side-link" id="btn-timeline"><span class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span>Timeline</span></button>
+      <button class="side-link" id="btn-archive"><span class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg></span><span>Archive</span></button>
+      <button class="side-link" id="btn-users" style="display:none"><span class="icon"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.2 3.4-5 6.5-5s5.7 1.8 6.5 5M16 4.6a3.5 3.5 0 0 1 0 6.8M17.5 15.4c2 .6 3.5 2.1 4 4.6"/></svg></span><span>Users</span></button>
       <div class="side-actions">
-        <button class="side-link small" id="btn-import" title="Import an OpenBoard JSON export">Import</button>
+        <button class="side-link small" id="btn-import" title="Import a Plank JSON export">Import</button>
         <button class="side-link small" id="btn-export" title="Export everything as JSON">Export</button>
       </div>
       <div class="appearance-row">
-        <button class="icon-btn" id="btn-theme" title="Light / dark">◐</button>
-        <button class="icon-btn" id="btn-appearance" title="Appearance">🎨</button>
-        <button class="icon-btn" id="btn-collapse" title="Hide sidebar (⌘S)">⟨</button>
+        <button class="icon-btn" id="btn-theme" title="Theme: System" aria-label="Toggle theme"><span class="icon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span></button>
+        <button class="icon-btn" id="btn-appearance" title="Appearance" aria-label="Appearance"><span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.5a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.5h4l.4-2.5a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg></span></button>
       </div>
     </div>
   </aside>
@@ -37,17 +44,18 @@
   <main class="main" id="main">
     <header class="topbar" id="topbar">
       <div class="topbar-left">
-        <button class="icon-btn" id="btn-expand" title="Show sidebar">⟩</button>
+        <button class="icon-btn" id="btn-expand" title="Show sidebar" aria-label="Show sidebar"><span class="icon"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span></button>
         <span class="project-title" id="project-title">Home</span>
-        <button class="icon-btn" id="btn-project-settings" title="Project settings" style="display:none">⚙</button>
       </div>
-      <nav class="tabs" id="tabs"></nav>
+      <nav class="tabs-wrap">
+        <div class="tabs" id="tabs"></div>
+        <button class="icon-btn" id="btn-project-settings" title="Project settings" aria-label="Project settings" style="display:none"><span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.5a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.5h4l.4-2.5a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg></span></button>
+      </nav>
       <div class="topbar-right">
-        <span class="me-name" id="me-name"></span>
-        <button class="search-btn" id="btn-search">🔍 Search <kbd>⌘K</kbd></button>
+        <button class="search-btn" id="btn-search"><span class="icon"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><span>Search</span><kbd>⌘K</kbd></button>
         <button class="shortcuts-btn" id="btn-shortcuts" title="Keyboard shortcuts">?</button>
-        <button class="primary-btn" id="btn-new-task">＋ New item</button>
-        <button class="icon-btn" id="btn-logout" title="Log out">⎋</button>
+        <button class="primary-btn" id="btn-new-task"><span class="icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span>New item</span></button>
+        <button class="icon-btn" id="btn-logout" title="Log out" aria-label="Log out"><span class="icon"><svg viewBox="0 0 24 24"><path d="M9 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h4M16 17l5-5-5-5M21 12H9"/></svg></span></button>
       </div>
     </header>
 
@@ -63,7 +71,7 @@
         <button class="glass-tab" data-panel-tab="history">History</button>
       </div>
       <div>
-        <button class="icon-btn" id="btn-close-panel" title="Close">✕</button>
+        <button class="icon-btn" id="btn-close-panel" title="Close" aria-label="Close panel"><span class="icon"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></span></button>
       </div>
     </div>
     <div class="panel-body" id="panel-body"></div>

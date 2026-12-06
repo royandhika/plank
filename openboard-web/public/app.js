@@ -1,5 +1,11 @@
-// OpenBoard Web — the whole frontend: auth, sidebar, board, task panel, search, everything.
+// Plank — the whole frontend: auth, sidebar, board, task panel, search, everything.
 'use strict';
+
+// ---------- storage helpers (backward-compatible key migration) ----------
+
+function lsGet(newK, oldK) { return localStorage.getItem(newK) ?? localStorage.getItem(oldK); }
+
+const LS_DARK = 'plank-dark', LS_ACCENT = 'plank-accent';
 
 // ---------- state ----------
 
@@ -9,21 +15,23 @@ const EMPTY_DATA = () => ({
 
 const S = {
   data: EMPTY_DATA(),
-  projectId: null,      // null = Home
-  view: 'overview',     // overview | board | list | modules | labels | home | archive | users | login | setup
+  projectId: null,      // null = Home / global views
+  view: 'overview',     // overview | board | list | modules | labels | home | timeline | archive | users | login | setup
   taskId: null,
   me: null,             // {id,username,display_name,is_admin}
   filters: { label: null, module: null, assignee: '', watching: false, overdue: false },
-  dark: localStorage.getItem('ob-dark') || 'system',   // 'system' | '1' (dark) | '0' (light)
-  accent: localStorage.getItem('ob-accent') || 'indigo',
+  timeline: { days: 28, anchor: -7, groupBy: 'project', assignee: '', projectFilter: '', hideDone: false, overdueOnly: false, _scrollLeft: 0 },
+  dark: lsGet(LS_DARK, 'ob-dark') || 'system',   // 'system' | '1' (dark) | '0' (light)
+  accent: lsGet(LS_ACCENT, 'ob-accent') || 'cyan',
   panelTab: 'details',
   searchIndex: 0,
   adminUsers: null,
 };
 
 const COLOR_TOKENS = {
-  indigo: '#6E5BF0', blue: '#3D8BF2', teal: '#5FD3C6', green: '#34C759',
+  cyan: '#00ADE6', indigo: '#6E5BF0', blue: '#3D8BF2', teal: '#5FD3C6', green: '#34C759',
   orange: '#E6A23C', pink: '#F25BA0', purple: '#A855F7', red: '#D0453A',
+  yellow: '#EAB308', lime: '#84CC16', emerald: '#10B981', fuchsia: '#D946EF', rose: '#F43F5E', slate: '#64748B',
 };
 const STATUS_COLORS = { backlog: '#A0A0A6', todo: '#3D8BF2', doing: '#E6A23C', done: '#34C759' };
 const ICON_EMOJI = {
@@ -31,10 +39,10 @@ const ICON_EMOJI = {
   pencil: '✏️', book: '📚', rocket: '🚀', flag: '🏁', heart: '❤️', cart: '🛒',
   chart: '📈', bolt: '⚡', gear: '⚙️', star: '⭐', camera: '📷', music: '🎵',
 };
-const TYPE_ICONS = { task: '◻︎', bug: '⦿', feature: '✦', improvement: '↗' };
+const TYPE_ICONS = { task: '○', bug: '●', feature: '◇', improvement: '↗' };
 const PRIORITY_LABEL = { none: 'No priority', low: 'Low', medium: 'Medium', high: 'High', urgent: 'Urgent' };
 const KIND_LABEL = { task: 'Task', bug: 'Bug', feature: 'Feature', improvement: 'Improvement' };
-const FILTER_KEY = 'ob-filters';
+const FILTER_KEY = 'plank-filters';
 
 const $ = sel => document.querySelector(sel);
 const el = (tag, className, text) => {
@@ -56,7 +64,7 @@ function fmtTime(ts) {
 
 function loadFilters() {
   try {
-    const f = JSON.parse(localStorage.getItem(FILTER_KEY) || '{}');
+    const f = JSON.parse(lsGet(FILTER_KEY, 'ob-filters') || '{}');
     S.filters.assignee = f.assignee || '';
     S.filters.watching = !!f.watching;
     S.filters.overdue = !!f.overdue;
@@ -66,25 +74,54 @@ function saveFilters() {
   localStorage.setItem(FILTER_KEY, JSON.stringify({
     assignee: S.filters.assignee, watching: S.filters.watching, overdue: S.filters.overdue,
   }));
+  localStorage.removeItem('ob-filters');
+}
+
+// ---------- timeline prefs (persisted) ----------
+
+const TL_KEY = 'plank-timeline';
+function loadTimeline() {
+  try {
+    const t = JSON.parse(lsGet(TL_KEY, 'ob-timeline') || '{}');
+    if (typeof t.days === 'number' && [14, 28, 42, 56].includes(t.days)) S.timeline.days = t.days;
+    if (typeof t.anchor === 'number' && isFinite(t.anchor)) S.timeline.anchor = Math.max(-365, Math.min(365, t.anchor));
+    if (['project', 'assignee'].includes(t.groupBy)) S.timeline.groupBy = t.groupBy;
+    if (typeof t.assignee === 'string') S.timeline.assignee = t.assignee;
+    if (typeof t.projectFilter === 'string') S.timeline.projectFilter = t.projectFilter;
+    S.timeline.hideDone = !!t.hideDone;
+    S.timeline.overdueOnly = !!t.overdueOnly;
+  } catch { /* ignore */ }
+}
+function saveTimeline() {
+  try {
+    localStorage.setItem(TL_KEY, JSON.stringify({
+      days: S.timeline.days, anchor: S.timeline.anchor, groupBy: S.timeline.groupBy,
+      assignee: S.timeline.assignee, projectFilter: S.timeline.projectFilter,
+      hideDone: S.timeline.hideDone, overdueOnly: S.timeline.overdueOnly,
+    }));
+    localStorage.removeItem('ob-timeline');
+  } catch { /* ignore */ }
 }
 
 // ---------- nav (persisted: view + project across reloads) ----------
 
-const NAV_KEY = 'ob-nav';
-const RESTORABLE_VIEWS = ['home', 'archive', 'users', 'overview', 'board', 'list', 'modules', 'labels'];
+const NAV_KEY = 'plank-nav';
+const RESTORABLE_VIEWS = ['home', 'timeline', 'archive', 'users', 'overview', 'board', 'list', 'modules', 'labels'];
 function saveNav() {
   if (!S.me) return;
   try {
     localStorage.setItem(NAV_KEY, JSON.stringify({ view: S.view, projectId: S.projectId }));
+    localStorage.removeItem('ob-nav');
   } catch { /* ignore */ }
 }
 function restoreNav() {
   S.view = 'home';
   try {
-    const n = JSON.parse(localStorage.getItem(NAV_KEY) || '{}');
+    const n = JSON.parse(lsGet(NAV_KEY, 'ob-nav') || '{}');
     if (RESTORABLE_VIEWS.includes(n.view)) S.view = n.view;
     if (typeof n.projectId === 'string') S.projectId = n.projectId;
     if (S.view === 'users' && !(S.me && S.me.is_admin)) S.view = 'home';
+    if (['home', 'timeline', 'archive', 'users'].includes(S.view)) S.projectId = null;
   } catch { /* ignore */ }
 }
 
@@ -205,13 +242,16 @@ function applyTheme() {
   const dark = S.dark === '1' ||
     (S.dark !== '0' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   document.body.classList.toggle('dark', dark);
-  const accent = COLOR_TOKENS[S.accent] || COLOR_TOKENS.indigo;
+  const accent = COLOR_TOKENS[S.accent] || COLOR_TOKENS.cyan;
   const p = project();
   const proj = (p && COLOR_TOKENS[p.color]) || accent;
   const root = document.documentElement.style;
   root.setProperty('--accent', accent);
   root.setProperty('--accent-2', accent);
   root.setProperty('--proj-color', proj);
+  // --ctx = context accent: the open project's color inside a project,
+  // otherwise the global accent. Project-scoped surfaces read --ctx.
+  root.setProperty('--ctx', proj);
 }
 
 // ---------- rendering: shell ----------
@@ -221,13 +261,16 @@ function renderSidebar() {
   list.innerHTML = '';
   for (const p of activeProjects()) {
     const btn = el('button', 'project-item' + (p.id === S.projectId ? ' active' : ''));
-    btn.appendChild(el('span', 'project-icon', projectIconOf(p)));
+    const icon = el('span', 'project-icon', projectIconOf(p));
+    btn.appendChild(icon);
     btn.appendChild(el('span', null, p.name));
     btn.appendChild(el('span', 'project-key', p.key));
     btn.onclick = () => selectProject(p.id);
     list.appendChild(btn);
   }
   $('#btn-home').classList.toggle('active', S.projectId === null && S.view === 'home');
+  const tl = $('#btn-timeline');
+  if (tl) tl.classList.toggle('active', S.view === 'timeline');
   const ub = $('#btn-users');
   if (ub) ub.classList.toggle('active', S.view === 'users');
 }
@@ -248,7 +291,14 @@ function renderTabs() {
 function renderTopbar() {
   const p = project();
   const usersView = S.view === 'users';
-  $('#project-title').textContent = usersView ? '👥 Users' : (p ? `${projectIconOf(p)} ${p.name}` : '⌂ Home');
+  const timelineView = S.view === 'timeline';
+  const archiveView = S.view === 'archive';
+  const title = $('#project-title');
+  const label = usersView ? 'Settings / Users'
+    : timelineView ? 'Timeline'
+    : archiveView ? 'Archive'
+    : (p ? `${projectIconOf(p)} ${p.name}` : 'Home');
+  title.textContent = label;
   $('#btn-new-task').style.display = (p && !usersView) ? '' : 'none';
   const ps = $('#btn-project-settings');
   if (ps) ps.style.display = (p && !usersView) ? '' : 'none';
@@ -265,7 +315,23 @@ function renderUserBox() {
   const ub = $('#btn-users');
   if (ub) ub.style.display = (S.me && S.me.is_admin) ? '' : 'none';
   const tb = $('#btn-theme');
-  if (tb) tb.title = 'Theme: ' + (S.dark === 'system' ? 'System' : S.dark === '1' ? 'Dark' : 'Light');
+  if (tb) {
+    tb.title = 'Theme: ' + (S.dark === 'system' ? 'System' : S.dark === '1' ? 'Dark' : 'Light');
+    const holder = tb.querySelector('.icon');
+    if (holder) holder.innerHTML = themeIconSvg();
+  }
+}
+
+// Theme toggle icon follows the current setting (Iris-style 16px outline,
+// currentColor stroke): sun = light, moon = dark, monitor = follow system.
+function themeIconSvg() {
+  if (S.dark === '1') {
+    return '<svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>';
+  }
+  if (S.dark === '0') {
+    return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  }
+  return '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 }
 
 function render() {
@@ -286,6 +352,7 @@ function renderContent() {
   const content = $('#content');
   content.innerHTML = '';
   if (S.view === 'home') return renderHome(content);
+  if (S.view === 'timeline') { S.projectId = null; return renderTimeline(content); }
   if (S.view === 'archive') return renderArchive(content);
   if (S.view === 'users') return renderUsers(content);
   if (!project()) { S.projectId = null; S.view = 'home'; return renderHome(content); }
@@ -376,7 +443,7 @@ function cardNode(t, draggable = true) {
   }
   if (t.module_id) {
     const m = moduleById(t.module_id);
-    if (m) meta.appendChild(el('span', 'chip', '▣ ' + m.name));
+    if (m) meta.appendChild(el('span', 'chip', m.name));
   }
   if (t.start_date || t.due_date) {
     const chip = el('span', 'chip date-chip', dateRangeText(t));
@@ -384,7 +451,14 @@ function cardNode(t, draggable = true) {
     meta.appendChild(chip);
   }
   if (t.status === 'done') meta.appendChild(el('span', 'chip done-chip', '✓ Done'));
-  if (t.watcher_count > 0) meta.appendChild(el('span', 'chip eye-chip', '👁 ' + t.watcher_count));
+  if (t.watcher_count > 0) {
+    const chip = el('span', 'chip eye-chip');
+    const icon = el('span', 'icon');
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
+    chip.appendChild(icon);
+    chip.appendChild(el('span', null, String(t.watcher_count)));
+    meta.appendChild(chip);
+  }
   if (meta.children.length) card.appendChild(meta);
 
   card.onclick = () => { selectTask(t.id); openPanel(); };
@@ -407,23 +481,23 @@ function renderFilterBar() {
   field.appendChild(sel);
   row.appendChild(field);
 
-  const watchBtn = el('button', 'ghost-btn toggle' + (S.filters.watching ? ' on' : ''), '👁 Watching');
+  const watchBtn = el('button', 'ghost-btn toggle' + (S.filters.watching ? ' on' : ''), 'Watching');
   watchBtn.onclick = () => { S.filters.watching = !S.filters.watching; saveFilters(); render(); };
   row.appendChild(watchBtn);
 
-  const overBtn = el('button', 'ghost-btn toggle' + (S.filters.overdue ? ' on' : ''), '⏱ Overdue');
+  const overBtn = el('button', 'ghost-btn toggle' + (S.filters.overdue ? ' on' : ''), 'Overdue');
   overBtn.onclick = () => { S.filters.overdue = !S.filters.overdue; saveFilters(); render(); };
   row.appendChild(overBtn);
 
   if (S.filters.label) {
     const label = labelById(S.filters.label);
-    const note = el('span', 'filter-note', `Label: ${label ? label.name : ''} ✕`);
+    const note = el('span', 'filter-note', `Label: ${label ? label.name : ''} ×`);
     note.onclick = () => { S.filters.label = null; render(); };
     row.appendChild(note);
   }
   if (S.filters.module) {
     const m = moduleById(S.filters.module);
-    const note = el('span', 'filter-note', `Module: ${m ? m.name : ''} ✕`);
+    const note = el('span', 'filter-note', `Module: ${m ? m.name : ''} ×`);
     note.onclick = () => { S.filters.module = null; render(); };
     row.appendChild(note);
   }
@@ -451,7 +525,7 @@ function renderBoard(content) {
     header.appendChild(dot);
     header.appendChild(el('span', 'lane-name', lane.name));
     header.appendChild(el('span', 'lane-count', laneTasks.length));
-    const addBtn = el('button', 'lane-add', '＋');
+    const addBtn = el('button', 'lane-add', '+');
     addBtn.title = `New item in ${lane.name}`;
     addBtn.onclick = () => openNewTask(lane.id);
     header.appendChild(addBtn);
@@ -495,7 +569,7 @@ function renderBoard(content) {
     board.appendChild(laneEl);
   }
 
-  const addLane = el('button', 'add-card', '＋ New lane');
+  const addLane = el('button', 'add-card', '+ New lane');
   addLane.style.minWidth = '140px';
   addLane.onclick = () => openNewLane();
   board.appendChild(addLane);
@@ -505,7 +579,7 @@ function renderBoard(content) {
 }
 
 function addCardButton(lane) {
-  const btn = el('button', 'add-card', '＋ Add item');
+  const btn = el('button', 'add-card', '+ Add item');
   btn.onclick = () => openNewTask(lane.id);
   return btn;
 }
@@ -528,7 +602,7 @@ function renderList(content) {
   content.appendChild(renderFilterBar());
   const tasks = visibleTasks().sort((a, b) =>
     a.lane_id === b.lane_id ? a.sort_order - b.sort_order : laneOrder(p.id, a.lane_id) - laneOrder(p.id, b.lane_id));
-  if (!tasks.length) return emptyState(content, 'No work items yet', 'Add the first one from the board or ＋ New item.');
+  if (!tasks.length) return emptyState(content, 'No work items yet', 'Add the first one from the board or + New item.');
 
   const table = el('table', 'list-table');
   const head = el('tr');
@@ -644,7 +718,7 @@ function overviewCard(title, subtitle, ratio, tasks) {
   const card = el('div', 'overview-card');
   card.appendChild(el('h3', null, title));
   card.appendChild(el('div', 'overview-num', subtitle.split(' ')[0]));
-  card.appendChild(el('div', 'card-id', subtitle));
+  card.appendChild(el('div', 'hint', subtitle));
   if (ratio !== null && ratio !== undefined) {
     const bar = el('div', 'progress-bar');
     const fill = el('i');
@@ -661,7 +735,7 @@ function overviewCard(title, subtitle, ratio, tasks) {
       row.onclick = () => { selectTask(t.id); openPanel(); };
       card.appendChild(row);
     }
-    if (tasks.length > 5) card.appendChild(el('div', 'card-id', `…and ${tasks.length - 5} more`));
+    if (tasks.length > 5) card.appendChild(el('div', 'hint', `…and ${tasks.length - 5} more`));
   }
   return card;
 }
@@ -671,7 +745,7 @@ function overviewCard(title, subtitle, ratio, tasks) {
 function renderModules(content) {
   const p = project();
   const row = el('div', 'toolbar-row');
-  const add = el('button', 'ghost-btn', '＋ New module');
+  const add = el('button', 'ghost-btn', '+ New module');
   add.onclick = () => openNewModule();
   row.appendChild(add);
   content.appendChild(row);
@@ -680,7 +754,7 @@ function renderModules(content) {
   for (const m of modulesOf(p.id)) {
     const card = el('div', 'module-card');
     card.onclick = () => { S.filters.module = m.id; S.view = 'board'; render(); };
-    card.appendChild(el('h3', null, '▣ ' + m.name));
+    card.appendChild(el('h3', null, m.name));
     card.appendChild(el('p', null, m.description || ' '));
     const tasks = tasksOf(p.id).filter(t => t.module_id === m.id);
     const done = tasks.filter(t => t.status === 'done').length;
@@ -698,7 +772,7 @@ function renderModules(content) {
 function renderLabels(content) {
   const p = project();
   const row = el('div', 'toolbar-row');
-  const add = el('button', 'ghost-btn', '＋ New label');
+  const add = el('button', 'ghost-btn', '+ New label');
   add.onclick = () => openNewLabel();
   row.appendChild(add);
   content.appendChild(row);
@@ -712,7 +786,7 @@ function renderLabels(content) {
     item.appendChild(el('span', 'label-name', l.name));
     const tasks = tasksOf(p.id).filter(t => (t.label_ids || []).includes(l.id));
     item.appendChild(el('span', 'label-count', `${tasks.length} items`));
-    const rename = el('button', 'icon-btn', '✎');
+    const rename = el('button', 'icon-btn', 'Edit');
     rename.title = 'Rename';
     rename.onclick = async () => {
       const name = prompt('Label name', l.name);
@@ -728,7 +802,7 @@ function renderLabels(content) {
       try { await api(`/labels/${l.id}`, { method: 'PATCH', body: { color: color.value } }); await refresh(); }
       catch (err) { fail(err); }
     };
-    const del = el('button', 'icon-btn danger-btn', '🗑');
+    const del = el('button', 'icon-btn danger-btn', 'Delete');
     del.title = 'Delete label';
     del.onclick = async () => {
       if (!confirm(`Delete label '${l.name}' from its items?`)) return;
@@ -779,9 +853,9 @@ function renderHome(content) {
   for (const [title, tasks, empty] of groups) {
     const card = el('div', 'overview-card');
     card.appendChild(el('h3', null, title + (tasks.length ? ` · ${tasks.length}` : '')));
-    if (!tasks.length) card.appendChild(el('div', 'card-id', empty));
+    if (!tasks.length) card.appendChild(el('div', 'hint', empty));
     for (const t of tasks.slice(0, 8)) card.appendChild(miniRow(t, true));
-    if (tasks.length > 8) card.appendChild(el('div', 'card-id', `…and ${tasks.length - 8} more`));
+    if (tasks.length > 8) card.appendChild(el('div', 'hint', `…and ${tasks.length - 8} more`));
     grid.appendChild(card);
   }
   content.appendChild(grid);
@@ -790,13 +864,13 @@ function renderHome(content) {
 function renderArchive(content) {
   const archived = S.data.tasks.filter(t => t.archived_at);
   if (!archived.length) return emptyState(content, 'Archive is empty', 'Archived work items rest here, with their history.');
-  const grid = el('div', 'module-grid');
+  const grid = el('div', 'module-grid archive-list');
   for (const t of archived) {
     const card = el('div', 'module-card');
     const p = S.data.projects.find(p => p.id === t.project_id);
     card.appendChild(el('div', 'card-id', `${taskDisplayId(t)} · ${p ? p.name : ''}`));
     card.appendChild(el('h3', null, t.title));
-    const restore = el('button', 'ghost-btn', '↩ Restore');
+    const restore = el('button', 'ghost-btn', 'Restore');
     restore.onclick = async e => {
       e.stopPropagation();
       try { await api(`/tasks/${t.id}/restore`, { method: 'POST' }); await refresh(); toast(`Restored ${taskDisplayId(t)}`); }
@@ -808,11 +882,311 @@ function renderArchive(content) {
   content.appendChild(grid);
 }
 
+// ---------- cross-project timeline (Gantt) ----------
+
+const TL_DAY_W = 44;
+const TL_LABEL_W = 250;
+
+function tlParse(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+  if (!m) return null;
+  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+}
+function tlTodayUTC() {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+}
+function tlAddDays(d, n) {
+  const c = new Date(d);
+  c.setUTCDate(c.getUTCDate() + n);
+  return c;
+}
+function tlToStr(d) { return d.toISOString().slice(0, 10); }
+function tlDiff(a, b) { return Math.round((b - a) / 86400000); }
+
+function timelineWindow() {
+  const today = tlTodayUTC();
+  const start = tlAddDays(today, S.timeline.anchor);
+  const days = S.timeline.days;
+  const endExcl = tlAddDays(start, days);
+  return { today, start, days, endExcl, startStr: tlToStr(start), endStr: tlToStr(tlAddDays(endExcl, -1)) };
+}
+
+function taskBarRange(t) {
+  const s = t.start_date || t.due_date;
+  const e = t.due_date || t.start_date;
+  if (!s || !e) return null;
+  return s <= e ? { s, e } : { s: e, e: s };
+}
+
+function timelineFiltered() {
+  const tl = S.timeline;
+  const today = todayStr();
+  let tasks = S.data.tasks.filter(t => !t.archived_at);
+  if (tl.hideDone) tasks = tasks.filter(t => t.status !== 'done');
+  if (tl.overdueOnly) tasks = tasks.filter(t => t.due_date && t.due_date < today && t.status !== 'done');
+  if (tl.assignee) {
+    if (tl.assignee === 'me') tasks = tasks.filter(t => S.me && t.assignee_id === S.me.id);
+    else if (tl.assignee === 'none') tasks = tasks.filter(t => !t.assignee_id);
+    else tasks = tasks.filter(t => t.assignee_id === tl.assignee);
+  }
+  if (tl.projectFilter) tasks = tasks.filter(t => t.project_id === tl.projectFilter);
+  return tasks;
+}
+
+function openTimelineTask(tid) {
+  S.taskId = tid;
+  document.querySelectorAll('.tl-row.selected').forEach(n => n.classList.remove('selected'));
+  const row = document.querySelector(`.tl-row[data-id="${tid}"]`);
+  if (row) row.classList.add('selected');
+  renderTaskPanel();
+  openPanel();
+}
+
+function renderTimeline(content) {
+  const tl = S.timeline;
+  const win = timelineWindow();
+  const allTasks = timelineFiltered();
+  const scheduled = [];
+  const unscheduled = [];
+  for (const t of allTasks) {
+    const r = taskBarRange(t);
+    if (!r) { unscheduled.push(t); continue; }
+    if (r.e < win.startStr || r.s > win.endStr) continue; // outside window
+    scheduled.push({ t, r });
+  }
+  scheduled.sort((a, b) => a.r.s < b.r.s ? -1 : a.r.s > b.r.s ? 1 : (a.t.number - b.t.number));
+
+  // ---- toolbar ----
+  const bar = el('div', 'toolbar-row tl-toolbar');
+
+  const navGroup = el('div', 'tl-nav');
+  const prev = el('button', 'ghost-btn', '‹');
+  prev.title = 'Previous week';
+  prev.onclick = () => { tl.anchor = Math.max(-365, tl.anchor - Math.max(7, Math.round(tl.days / 2))); saveTimeline(); tl._scrollLeft = 0; render(); };
+  const todayBtn = el('button', 'ghost-btn', 'Today');
+  todayBtn.onclick = () => { tl.anchor = -Math.round(tl.days / 4); saveTimeline(); tl._scrollLeft = 0; render(); };
+  const next = el('button', 'ghost-btn', '›');
+  next.title = 'Next week';
+  next.onclick = () => { tl.anchor = Math.min(365, tl.anchor + Math.max(7, Math.round(tl.days / 2))); saveTimeline(); tl._scrollLeft = 0; render(); };
+  navGroup.append(prev, todayBtn, next);
+  bar.appendChild(navGroup);
+
+  const mkSelect = (label, value, opts, onChange) => {
+    const field = el('label', 'filter-field');
+    field.appendChild(el('span', 'filter-label', label));
+    const sel = document.createElement('select');
+    for (const [v, text] of opts) { const o = el('option', null, text); o.value = v; sel.appendChild(o); }
+    sel.value = value;
+    sel.onchange = () => { onChange(sel.value); saveTimeline(); tl._scrollLeft = 0; render(); };
+    field.appendChild(sel);
+    return field;
+  };
+
+  bar.appendChild(mkSelect('Range', String(tl.days),
+    [['14', '2 weeks'], ['28', '4 weeks'], ['42', '6 weeks'], ['56', '8 weeks']],
+    v => { tl.days = +v; tl.anchor = -Math.round(tl.days / 4); }));
+
+  bar.appendChild(mkSelect('Group', tl.groupBy,
+    [['project', 'Project'], ['assignee', 'Person']],
+    v => { tl.groupBy = v; }));
+
+  // Person filter = "look at another user's timeline" (optional, All by default)
+  bar.appendChild(mkSelect('Person', tl.assignee,
+    [['', 'Everyone'], ['me', 'Me'], ['none', 'Unassigned'],
+     ...activeUsers().map(u => [u.id, u.display_name])],
+    v => { tl.assignee = v; }));
+
+  const projOpts = [['', 'All projects'], ...activeProjects().map(p => [p.id, `${projectIconOf(p)} ${p.name}`])];
+  bar.appendChild(mkSelect('Project', tl.projectFilter || '', projOpts, v => { tl.projectFilter = v; }));
+
+  const doneBtn = el('button', 'ghost-btn toggle' + (tl.hideDone ? ' on' : ''), 'Hide done');
+  doneBtn.onclick = () => { tl.hideDone = !tl.hideDone; saveTimeline(); render(); };
+  bar.appendChild(doneBtn);
+  const overBtn = el('button', 'ghost-btn toggle' + (tl.overdueOnly ? ' on' : ''), 'Overdue');
+  overBtn.onclick = () => { tl.overdueOnly = !tl.overdueOnly; saveTimeline(); render(); };
+  bar.appendChild(overBtn);
+
+  content.appendChild(bar);
+
+  const rangeLabel = el('div', 'card-id tl-range-label',
+    `${win.startStr} → ${win.endStr} · ${scheduled.length} scheduled · ${unscheduled.length} unscheduled`);
+  content.appendChild(rangeLabel);
+
+  if (!scheduled.length && !unscheduled.length) {
+    return emptyState(content, 'Nothing on the timeline', 'Add start / due dates to tasks, or clear the filters.');
+  }
+
+  // ---- groups ----
+  let groups = [];
+  if (tl.groupBy === 'assignee') {
+    const users = activeUsers();
+    const byUser = new Map(users.map(u => [u.id, []]));
+    const un = [];
+    for (const { t, r } of scheduled) {
+      if (t.assignee_id && byUser.has(t.assignee_id)) byUser.get(t.assignee_id).push({ t, r });
+      else un.push({ t, r });
+    }
+    for (const u of users) {
+      const items = byUser.get(u.id) || [];
+      if (items.length || !tl.assignee || tl.assignee === u.id || tl.assignee === 'me' && S.me && u.id === S.me.id) {
+        if (items.length) groups.push({ key: u.id, label: u.display_name, user: u, items });
+      }
+    }
+    if (un.length) groups.push({ key: '__un__', label: 'Unassigned', user: null, items: un });
+    // When filtering to a specific person, drop empty groups already handled; ensure at least one group.
+    if (tl.assignee && !groups.length) groups = [];
+  } else {
+    const pmap = new Map(activeProjects().map(p => [p.id, p]));
+    const byProj = new Map();
+    for (const { t, r } of scheduled) {
+      if (!byProj.has(t.project_id)) byProj.set(t.project_id, []);
+      byProj.get(t.project_id).push({ t, r });
+    }
+    const ordered = [...byProj.entries()].sort((a, b) => {
+      const pa = pmap.get(a[0]), pb = pmap.get(b[0]);
+      return (pa ? pa.sort_order : 999) - (pb ? pb.sort_order : 999);
+    });
+    for (const [pid, items] of ordered) {
+      const p = pmap.get(pid) || S.data.projects.find(x => x.id === pid);
+      groups.push({ key: pid, label: p ? p.name : 'Unknown', project: p, items });
+    }
+  }
+
+  const scroll = el('div', 'tl-scroll');
+  const inner = el('div', 'tl-inner');
+  inner.style.width = (TL_LABEL_W + win.days * TL_DAY_W) + 'px';
+
+  // header
+  const head = el('div', 'tl-head');
+  const corner = el('div', 'tl-corner', groups.length ? `${groups.length} group${groups.length === 1 ? '' : 's'}` : '');
+  head.appendChild(corner);
+  const daysHead = el('div', 'tl-days-head');
+  const todayS = todayStr();
+  for (let i = 0; i < win.days; i++) {
+    const d = tlAddDays(win.start, i);
+    const s = tlToStr(d);
+    const dow = d.getUTCDay();
+    const cell = el('div', 'tl-day-head' + (s === todayS ? ' today' : '') + ((dow === 0 || dow === 6) ? ' weekend' : ''));
+    const wd = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'][dow];
+    cell.appendChild(el('div', 'tl-dow', wd));
+    cell.appendChild(el('div', 'tl-mday', String(d.getUTCDate())));
+    if (d.getUTCDate() === 1) cell.appendChild(el('div', 'tl-month', d.toLocaleString('en', { month: 'short', timeZone: 'UTC' })));
+    daysHead.appendChild(cell);
+  }
+  head.appendChild(daysHead);
+  inner.appendChild(head);
+
+  const todayIdx = tlDiff(win.start, win.today);
+  const todayLeft = todayIdx >= 0 && todayIdx < win.days ? (todayIdx * TL_DAY_W + TL_DAY_W / 2) : null;
+
+  for (const g of groups) {
+    const gh = el('div', 'tl-group');
+    if (tl.groupBy === 'assignee') {
+      gh.appendChild(assigneeBadge({ assignee_id: g.user ? g.user.id : null }));
+      gh.appendChild(el('span', 'tl-group-name', g.label + (g.user ? ` (@${g.user.username})` : '')));
+    } else {
+      const p = g.project;
+      gh.appendChild(el('span', null, p ? projectIconOf(p) : '📁'));
+      gh.appendChild(el('span', 'tl-group-name', g.label));
+      if (p) {
+        const dot = el('span', 'dot');
+        dot.style.cssText = `width:8px;height:8px;border-radius:50%;background:${COLOR_TOKENS[p.color] || 'var(--accent)'}`;
+        gh.appendChild(dot);
+      }
+    }
+    gh.appendChild(el('span', 'label-count', `${g.items.length}`));
+    inner.appendChild(gh);
+
+    for (const { t, r } of g.items) {
+      const row = el('div', 'tl-row' + (t.id === S.taskId ? ' selected' : ''));
+      row.dataset.id = t.id;
+
+      const lab = el('div', 'tl-label');
+      lab.appendChild(assigneeBadge(t));
+      const txt = el('div', 'tl-label-text');
+      txt.appendChild(el('div', 'tl-label-id', `${taskDisplayId(t)}${t.status === 'done' ? ' ✓' : ''}`));
+      const titleDiv = el('div', 'tl-label-title', t.title);
+      titleDiv.title = t.title;
+      txt.appendChild(titleDiv);
+      lab.appendChild(txt);
+      const p = S.data.projects.find(x => x.id === t.project_id);
+      if (tl.groupBy === 'assignee' && p) lab.appendChild(el('span', 'project-key', p.key));
+      row.appendChild(lab);
+
+      const track = el('div', 'tl-track');
+      // weekend shading
+      for (let i = 0; i < win.days; i++) {
+        const d = tlAddDays(win.start, i);
+        const dow = d.getUTCDay();
+        if (dow === 0 || dow === 6) {
+          const w = el('div', 'tl-weekend');
+          w.style.left = (i * TL_DAY_W) + 'px';
+          w.style.width = TL_DAY_W + 'px';
+          track.appendChild(w);
+        }
+      }
+      if (todayLeft !== null) {
+        const line = el('div', 'tl-today-line');
+        line.style.left = todayLeft + 'px';
+        track.appendChild(line);
+      }
+      const cs = r.s < win.startStr ? win.startStr : r.s;
+      const ce = r.e > win.endStr ? win.endStr : r.e;
+      const off = tlDiff(win.start, tlParse(cs));
+      const span = tlDiff(tlParse(cs), tlParse(ce)) + 1;
+      const b = el('div', 'tl-bar');
+      b.style.left = (off * TL_DAY_W + 3) + 'px';
+      b.style.width = Math.max(12, span * TL_DAY_W - 6) + 'px';
+      const proj = S.data.projects.find(x => x.id === t.project_id);
+      b.style.background = COLOR_TOKENS[proj ? proj.color : ''] || 'var(--accent)';
+      if (t.status === 'done') b.classList.add('done');
+      if (t.due_date && t.due_date < todayS && t.status !== 'done') b.classList.add('overdue');
+      if (r.s < win.startStr) b.classList.add('cut-l');
+      if (r.e > win.endStr) b.classList.add('cut-r');
+      b.title = `${taskDisplayId(t)} · ${t.title}\n${r.s} → ${r.e}`;
+      b.appendChild(el('span', 'tl-bar-text', t.title));
+      track.appendChild(b);
+
+      row.appendChild(track);
+      row.onclick = () => openTimelineTask(t.id);
+      inner.appendChild(row);
+    }
+  }
+
+  scroll.appendChild(inner);
+  content.appendChild(scroll);
+  // restore scroll (preserve across poll refreshes); default to today in view
+  requestAnimationFrame(() => {
+    if (tl._scrollLeft) scroll.scrollLeft = tl._scrollLeft;
+    else if (todayLeft !== null) scroll.scrollLeft = Math.max(0, TL_LABEL_W + todayLeft - scroll.clientWidth * 0.35);
+  });
+  scroll.onscroll = () => { tl._scrollLeft = scroll.scrollLeft; };
+
+  // ---- unscheduled tray ----
+  if (unscheduled.length) {
+    const tray = el('div', 'overview-card tl-tray');
+    tray.appendChild(el('h3', null, `Unscheduled · ${unscheduled.length} (no start / due date)`));
+    for (const t of unscheduled.slice(0, 30)) {
+      const row = el('div', 'mini-task');
+      row.appendChild(assigneeBadge(t));
+      row.appendChild(el('span', 'card-id', taskDisplayId(t)));
+      row.appendChild(el('span', 'mini-title', t.title));
+      const p = S.data.projects.find(x => x.id === t.project_id);
+      if (p) row.appendChild(el('span', 'label-count', p.name));
+      row.onclick = () => openTimelineTask(t.id);
+      tray.appendChild(row);
+    }
+    if (unscheduled.length > 30) tray.appendChild(el('div', 'hint', `…and ${unscheduled.length - 30} more — set dates in Details`));
+    content.appendChild(tray);
+  }
+}
+
 function emptyState(content, title, subtitle) {
   const node = el('div', 'empty-state');
-  node.appendChild(el('div', 'big', '▤'));
+  node.appendChild(el('div', 'big', '○'));
   node.appendChild(el('div', null, title));
-  node.appendChild(el('div', 'card-id', subtitle));
+  node.appendChild(el('div', 'hint', subtitle));
   content.appendChild(node);
 }
 
@@ -855,6 +1229,10 @@ function renderTaskPanel() {
   const t = S.taskId ? taskById(S.taskId) : null;
   if (!t) { panel.classList.remove('open'); return; }
   panel.classList.add('open');
+  // The panel follows the task's own project, not the current view, so notes
+  // and toggles keep the right color when opened from Home/Timeline/Search.
+  const tp = S.data.projects.find(x => x.id === t.project_id);
+  panel.style.setProperty('--ctx', (tp && COLOR_TOKENS[tp.color]) || COLOR_TOKENS[S.accent] || COLOR_TOKENS.cyan);
   panel.querySelectorAll('.glass-tab').forEach(btn =>
     btn.classList.toggle('active', btn.dataset.panelTab === S.panelTab));
   const commentTab = panel.querySelector('.glass-tab[data-panel-tab="comments"]');
@@ -913,7 +1291,7 @@ function commentNode(t, c) {
   if (canEdit || canDelete) {
     const actions = el('div', 'comment-actions');
     if (canEdit) {
-      const edit = el('button', 'icon-btn', '✎ Edit');
+      const edit = el('button', 'icon-btn', 'Edit');
       edit.onclick = () => {
         const ta = document.createElement('textarea');
         ta.className = 'comment-edit';
@@ -936,7 +1314,7 @@ function commentNode(t, c) {
       actions.appendChild(edit);
     }
     if (canDelete) {
-      const del = el('button', 'icon-btn danger-btn', '🗑 Delete');
+      const del = el('button', 'icon-btn danger-btn', 'Delete');
       del.onclick = async () => {
         if (!confirm('Delete this comment for good?')) return;
         try { await api(`/comments/${c.id}`, { method: 'DELETE' }); await refresh(); }
@@ -979,7 +1357,7 @@ function commentComposer(t) {
 
 function renderComments(body, t) {
   body.innerHTML = '';
-  body.appendChild(el('div', 'card-id', 'Loading comments…'));
+  body.appendChild(el('div', 'hint', 'Loading comments…'));
   api(`/tasks/${t.id}/comments`).then(comments => {
     if (S.taskId !== t.id || S.panelTab !== 'comments') return;
     body.innerHTML = '';
@@ -1062,7 +1440,7 @@ function renderDetails(body, t) {
     catch (err) { fail(err); }
   };
   startRow.appendChild(start);
-  const startClear = el('button', 'icon-btn', '✕');
+  const startClear = el('button', 'icon-btn', '×');
   startClear.title = 'Clear start date';
   startClear.onclick = async () => {
     try { await patchTask(t.id, { no_start: true }); } catch (err) { fail(err); }
@@ -1081,7 +1459,7 @@ function renderDetails(body, t) {
     catch (err) { fail(err); }
   };
   dueRow.appendChild(due);
-  const dueClear = el('button', 'icon-btn', '✕');
+  const dueClear = el('button', 'icon-btn', '×');
   dueClear.title = 'Clear due date';
   dueClear.onclick = async () => {
     try { await patchTask(t.id, { no_due: true }); } catch (err) { fail(err); }
@@ -1093,10 +1471,10 @@ function renderDetails(body, t) {
   const watchRow = el('div', 'prop-row');
   watchRow.appendChild(el('span', 'prop-label', 'Watching'));
   const watching = isWatching(t.id);
-  const watchBtn = el('button', 'ghost-btn toggle' + (watching ? ' on' : ''), watching ? '👁 Watching' : '👁 Watch');
+  const watchBtn = el('button', 'ghost-btn toggle' + (watching ? ' on' : ''), watching ? 'Watching' : 'Watch');
   watchBtn.onclick = () => toggleWatch(t);
   watchRow.appendChild(watchBtn);
-  if (t.watcher_count > 0) watchRow.appendChild(el('span', 'card-id', `${t.watcher_count} watcher${t.watcher_count === 1 ? '' : 's'}`));
+  if (t.watcher_count > 0) watchRow.appendChild(el('span', 'hint', `${t.watcher_count} watcher${t.watcher_count === 1 ? '' : 's'}`));
   props.appendChild(watchRow);
 
   const labelRow = el('div', 'prop-row');
@@ -1115,7 +1493,7 @@ function renderDetails(body, t) {
     };
     toggles.appendChild(btn);
   }
-  if (!labelsOf(p.id).length) toggles.appendChild(el('span', 'card-id', 'No labels in this project yet.'));
+  if (!labelsOf(p.id).length) toggles.appendChild(el('span', 'hint', 'No labels in this project yet.'));
   labelRow.appendChild(toggles);
   props.appendChild(labelRow);
   body.appendChild(props);
@@ -1123,8 +1501,8 @@ function renderDetails(body, t) {
   // Notes: Markdown, edit and preview.
   const notes = el('div', 'notes-area');
   const tools = el('div', 'notes-tools');
-  const editBtn = el('button', 'icon-btn', '✎ Edit');
-  const prevBtn = el('button', 'icon-btn', '👁 Preview');
+  const editBtn = el('button', 'icon-btn', 'Edit');
+  const prevBtn = el('button', 'icon-btn', 'Preview');
   const editor = el('textarea', 'notes-editor');
   const preview = el('div', 'md-preview hidden');
   editor.value = t.notes || '';
@@ -1149,7 +1527,7 @@ function renderDetails(body, t) {
   body.appendChild(notes);
 
   const actions = el('div', 'panel-actions');
-  const archive = el('button', 'ghost-btn', t.archived_at ? '↩ Restore' : '🗄 Archive');
+  const archive = el('button', 'ghost-btn', t.archived_at ? 'Restore' : 'Archive');
   archive.onclick = async () => {
     try {
       await api(`/tasks/${t.id}/${t.archived_at ? 'restore' : 'archive'}`, { method: 'POST' });
@@ -1158,7 +1536,7 @@ function renderDetails(body, t) {
       await refresh();
     } catch (err) { fail(err); }
   };
-  const del = el('button', 'ghost-btn danger-btn', '🗑 Delete');
+  const del = el('button', 'ghost-btn danger-btn', 'Delete');
   del.onclick = async () => {
     if (!confirm(`Delete ${taskDisplayId(t)} for good? No undo — archive instead when unsure.`)) return;
     try { await api(`/tasks/${t.id}?yes=1`, { method: 'DELETE' }); toast(`Deleted ${taskDisplayId(t)}`); closePanel(); await refresh(); }
@@ -1216,7 +1594,7 @@ function openShortcuts() {
 }
 
 function colorSwatches(container, selected) {
-  let color = selected || 'indigo';
+  let color = selected || 'cyan';
   Object.entries(COLOR_TOKENS).forEach(([name, hex]) => {
     const sw = el('button', 'swatch' + (name === color ? ' on' : ''));
     sw.style.background = hex;
@@ -1323,7 +1701,7 @@ function openNewProject() {
       <button class="ghost-btn" id="m-cancel">Cancel</button>
       <button class="primary-btn" id="m-create">Create</button>
     </div>`);
-  const getColor = colorSwatches($('#p-colors'), 'indigo');
+  const getColor = colorSwatches($('#p-colors'), 'cyan');
   const submit = async () => {
     const name = $('#p-name').value.trim();
     if (!name) { toast('A name is required.', true); return; }
@@ -1390,7 +1768,8 @@ function openAppearance() {
   $('#ap-dark').value = S.dark === '1' ? '1' : S.dark === '0' ? '0' : 'system';
   $('#ap-dark').onchange = () => {
     S.dark = $('#ap-dark').value;
-    localStorage.setItem('ob-dark', S.dark);
+    localStorage.setItem(LS_DARK, S.dark);
+    localStorage.removeItem('ob-dark');
     applyTheme();
     renderUserBox();
   };
@@ -1401,7 +1780,8 @@ function openAppearance() {
     sw.title = name;
     sw.onclick = () => {
       S.accent = name;
-      localStorage.setItem('ob-accent', name);
+      localStorage.setItem(LS_ACCENT, name);
+      localStorage.removeItem('ob-accent');
       wrap.querySelectorAll('.swatch').forEach(s => s.classList.remove('on'));
       sw.classList.add('on');
       applyTheme();
@@ -1515,7 +1895,7 @@ function onSearchInput() {
         item.appendChild(el('span', 'card-id', t.project_key ? `${t.project_key}-${t.number}` : taskDisplayId(t)));
         item.appendChild(el('span', 'palette-title', t.title));
         item.appendChild(assigneeBadge(t));
-        item.appendChild(el('span', 'project-key', S.data.lanes.find(l => l.id === t.lane_id)?.name || ''));
+        item.appendChild(el('span', 'label-count', S.data.lanes.find(l => l.id === t.lane_id)?.name || ''));
         item.onclick = () => openSearchResult(t);
         box.appendChild(item);
       });
@@ -1551,7 +1931,7 @@ async function doImport(file) {
 // ---------- markdown ----------
 
 function markdown(src) {
-  if (!src) return '<span class="card-id" style="color:var(--text-3)">No notes yet.</span>';
+  if (!src) return '<span class="hint">No notes yet.</span>';
   const lines = String(src).split(/\r?\n/);
   let html = '', inCode = false, codeLang = '', codeLines = [], listType = null;
   const closeList = () => { if (listType) { html += `</${listType}>`; listType = null; } };
@@ -1668,6 +2048,7 @@ function showAuth(view) {
 async function logout() {
   try { await fetch('/api/auth/logout', { method: 'POST' }); } catch { /* ignore */ }
   try { localStorage.removeItem(NAV_KEY); } catch { /* ignore */ }
+  try { localStorage.removeItem('ob-nav'); } catch { /* ignore */ }
   S.me = null;
   S.adminUsers = null;
   S.data = EMPTY_DATA();
@@ -1682,10 +2063,16 @@ function renderAuth() {
   screen.classList.remove('hidden');
   screen.innerHTML = '';
   const setup = S.view === 'setup';
+  const left = el('div', 'auth-left');
   const card = el('div', 'auth-card');
-  card.appendChild(el('div', 'auth-logo', '▤'));
-  card.appendChild(el('h1', null, setup ? 'Set up MyBoard' : 'Sign in'));
-  card.appendChild(el('p', 'auth-sub', setup ? 'Create the first account — it becomes the admin.' : 'Welcome back. Sign in to your team board.'));
+  const logo = el('div', 'auth-logo');
+  const logoImg = document.createElement('img');
+  logoImg.src = '/favicon-minimal.svg';
+  logoImg.alt = 'Plank';
+  logo.appendChild(logoImg);
+  card.appendChild(logo);
+  card.appendChild(el('h1', null, setup ? 'Set up Plank' : 'Plank'));
+  card.appendChild(el('p', 'auth-sub', setup ? 'Create the first account — it becomes the admin.' : 'Sign in to your team board.'));
 
   const form = el('form', 'auth-form');
   const mkField = (label, id, type, placeholder, autocomplete) => {
@@ -1728,7 +2115,20 @@ function renderAuth() {
       submit.disabled = false;
     }
   };
-  screen.appendChild(card);
+  screen.appendChild(left);
+  left.appendChild(card);
+  const hero = el('div', 'auth-hero');
+  const brand = el('div', 'auth-hero-brand');
+  const heroLogo = el('div', 'auth-hero-logo');
+  const heroImg = document.createElement('img');
+  heroImg.src = '/favicon-minimal.svg';
+  heroImg.alt = 'Plank';
+  heroLogo.appendChild(heroImg);
+  brand.appendChild(heroLogo);
+  brand.appendChild(el('div', 'auth-hero-name', 'Plank'));
+  hero.appendChild(brand);
+  hero.appendChild(el('p', 'auth-hero-tag', 'A small, self-hosted team board — one workspace, shared by the whole team.'));
+  screen.appendChild(hero);
   (setup ? username : username).focus();
 }
 
@@ -1740,7 +2140,7 @@ function renderUsers(content) {
     return;
   }
   if (!S.adminUsers) {
-    content.appendChild(el('div', 'card-id', 'Loading users…'));
+    content.appendChild(el('div', 'hint', 'Loading users…'));
     api('/users').then(({ users }) => {
       S.adminUsers = users;
       if (S.view === 'users') renderContent();
@@ -1834,7 +2234,8 @@ function renderUsers(content) {
 
 function cycleTheme() {
   S.dark = S.dark === 'system' ? '1' : S.dark === '1' ? '0' : 'system';
-  localStorage.setItem('ob-dark', S.dark);
+  localStorage.setItem(LS_DARK, S.dark);
+  localStorage.removeItem('ob-dark');
   render();
 }
 
@@ -1842,6 +2243,8 @@ function bindEvents() {
   $('#btn-new-project').onclick = openNewProject;
   $('#btn-new-task').onclick = () => openNewTask(null);
   $('#btn-home').onclick = () => { S.projectId = null; S.view = 'home'; render(); };
+  const btl = $('#btn-timeline');
+  if (btl) btl.onclick = () => { S.projectId = null; S.view = 'timeline'; render(); };
   $('#btn-archive').onclick = () => { S.projectId = null; S.view = 'archive'; render(); };
   const bu = $('#btn-users');
   if (bu) bu.onclick = () => { S.projectId = null; S.view = 'users'; S.adminUsers = null; render(); };
@@ -1902,6 +2305,7 @@ function bindEvents() {
 (function boot() {
   bindEvents();
   loadFilters();
+  loadTimeline();
   if (window.matchMedia) {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     if (mq.addEventListener) mq.addEventListener('change', () => { if (S.dark === 'system') applyTheme(); });

@@ -1,18 +1,18 @@
 services:
-  myboard:
+  plank:
     build: ./openboard-web
-    image: myboard:latest
-    container_name: myboard
+    image: plank:latest
+    container_name: plank
     ports:
       - "${PORT:-4173}:4173"
     environment:
       HOST: 0.0.0.0
       PORT: 4173
-      OPENBOARD_DATA: /data
+      PLANK_DATA: /data
       COOKIE_SECURE: ${COOKIE_SECURE:-}
     volumes:
-      - myboard-data:/data
+      - plank-data:/data
     restart: unless-stopped
 
 volumes:
-  myboard-data:
+  plank-data:
