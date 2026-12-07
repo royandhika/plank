@@ -20,8 +20,9 @@ const S = {
   taskId: null,
   me: null,             // {id,username,display_name,is_admin}
   filters: { label: null, module: null, assignee: '', watching: false, overdue: false },
-  timeline: { days: 28, anchor: -7, groupBy: 'project', assignee: '', projectFilter: '', hideDone: false, overdueOnly: false, _scrollLeft: 0 },
-  homeBoard: { mode: 'sections', projectFilter: '', hideDone: true, overdueOnly: false },
+  timeline: { days: 28, anchor: -7, groupBy: 'project', assignee: '', projectFilter: '', overdueOnly: false, _scrollLeft: 0, _scrollTop: 0 },
+  homeBoard: { projectFilter: '', overdueOnly: false },
+  archiveFilters: { project: '', assignee: '', overdue: false },
   dark: lsGet(LS_DARK, 'ob-dark') || 'system',   // 'system' | '1' (dark) | '0' (light)
   accent: lsGet(LS_ACCENT, 'ob-accent') || 'cyan',
   panelTab: 'details',
@@ -104,8 +105,8 @@ function loadTimeline() {
     if (['project', 'assignee'].includes(t.groupBy)) S.timeline.groupBy = t.groupBy;
     if (typeof t.assignee === 'string') S.timeline.assignee = t.assignee;
     if (typeof t.projectFilter === 'string') S.timeline.projectFilter = t.projectFilter;
-    S.timeline.hideDone = !!t.hideDone;
     S.timeline.overdueOnly = !!t.overdueOnly;
+    // legacy hideDone ignored (Done == Archive, no Done lane)
   } catch { /* ignore */ }
 }
 function saveTimeline() {
@@ -113,7 +114,7 @@ function saveTimeline() {
     localStorage.setItem(TL_KEY, JSON.stringify({
       days: S.timeline.days, anchor: S.timeline.anchor, groupBy: S.timeline.groupBy,
       assignee: S.timeline.assignee, projectFilter: S.timeline.projectFilter,
-      hideDone: S.timeline.hideDone, overdueOnly: S.timeline.overdueOnly,
+      overdueOnly: S.timeline.overdueOnly,
     }));
     localStorage.removeItem('ob-timeline');
   } catch { /* ignore */ }
@@ -125,22 +126,33 @@ const HB_KEY = 'plank-home-board';
 function loadHomeBoard() {
   try {
     const hb = JSON.parse(lsGet(HB_KEY, 'ob-home-board') || '{}');
-    if (hb.mode === 'sections' || hb.mode === 'board') S.homeBoard.mode = hb.mode;
     if (typeof hb.projectFilter === 'string') S.homeBoard.projectFilter = hb.projectFilter;
-    if (typeof hb.hideDone === 'boolean') S.homeBoard.hideDone = hb.hideDone;
     if (typeof hb.overdueOnly === 'boolean') S.homeBoard.overdueOnly = hb.overdueOnly;
+    // CR-3: legacy mode/hideDone ignored (Sections removed, Done == Archive).
   } catch { /* ignore */ }
 }
 function saveHomeBoard() {
   try {
     localStorage.setItem(HB_KEY, JSON.stringify({
-      mode: S.homeBoard.mode,
       projectFilter: S.homeBoard.projectFilter,
-      hideDone: S.homeBoard.hideDone,
       overdueOnly: S.homeBoard.overdueOnly,
     }));
     localStorage.removeItem('ob-home-board');
   } catch { /* ignore */ }
+}
+
+// ---------- archive filters (persisted) ----------
+const ARCH_KEY = 'plank-archive-filters';
+function loadArchiveFilters() {
+  try {
+    const f = JSON.parse(localStorage.getItem(ARCH_KEY) || '{}');
+    if (typeof f.project === 'string') S.archiveFilters.project = f.project;
+    if (typeof f.assignee === 'string') S.archiveFilters.assignee = f.assignee;
+    if (typeof f.overdue === 'boolean') S.archiveFilters.overdue = f.overdue;
+  } catch { /* ignore */ }
+}
+function saveArchiveFilters() {
+  try { localStorage.setItem(ARCH_KEY, JSON.stringify(S.archiveFilters)); } catch { /* ignore */ }
 }
 
 // ---------- nav (persisted: view + project across reloads) ----------
@@ -150,13 +162,14 @@ const RESTORABLE_VIEWS = ['home', 'myboard', 'timeline', 'archive', 'users', 'ov
 function saveNav() {
   if (!S.me) return;
   try {
-    localStorage.setItem(NAV_KEY, JSON.stringify({ view: S.view, projectId: S.projectId }));
+    const view = (S.view === 'myboard') ? 'home' : S.view;
+    localStorage.setItem(NAV_KEY, JSON.stringify({ view, projectId: S.projectId }));
     localStorage.removeItem('ob-nav');
   } catch { /* ignore */ }
 }
 function goLastHome() {
   S.projectId = null;
-  S.view = (S.homeBoard.mode === 'board') ? 'myboard' : 'home';
+  S.view = 'home';
   render();
 }
 function restoreNav() {
@@ -164,11 +177,10 @@ function restoreNav() {
   try {
     const n = JSON.parse(lsGet(NAV_KEY, 'ob-nav') || '{}');
     if (RESTORABLE_VIEWS.includes(n.view)) S.view = n.view;
+    if (S.view === 'myboard') S.view = 'home'; // CR-3: myboard merged into home
     if (typeof n.projectId === 'string') S.projectId = n.projectId;
     if (S.view === 'users' && !(S.me && S.me.is_admin)) S.view = 'home';
     if (['home', 'myboard', 'timeline', 'archive', 'users'].includes(S.view)) S.projectId = null;
-    // Migrate pre-tab prefs: Home used S.homeBoard.mode='board' with view='home'.
-    if (S.view === 'home' && S.homeBoard && S.homeBoard.mode === 'board') S.view = 'myboard';
   } catch { /* ignore */ }
 }
 
@@ -278,7 +290,7 @@ function isWatching(tid) {
 }
 
 function applyDueClass(t, chip) {
-  if (!t.due_date || t.status === 'done') return chip;
+  if (!t.due_date || t.archived_at) return chip;
   const today = todayStr();
   if (t.due_date < today) chip.classList.add('overdue');
   else if (t.due_date <= weekStr()) chip.classList.add('due-soon');
@@ -336,21 +348,7 @@ function renderTabs() {
     }
     return;
   }
-  // Global Home: Sections | My Board as top-header tabs (same pattern as project tabs).
-  if (S.projectId === null && (S.view === 'home' || S.view === 'myboard')) {
-    for (const [key, label] of [['home', 'Sections'], ['myboard', 'My Board']]) {
-      const btn = el('button', 'tab' + (S.view === key ? ' active' : ''), label);
-      btn.onclick = () => {
-        S.view = key;
-        S.projectId = null;
-        // Keep legacy prefs in sync (old clients read homeBoard.mode).
-        S.homeBoard.mode = (key === 'myboard') ? 'board' : 'sections';
-        saveHomeBoard();
-        render();
-      };
-      tabs.appendChild(btn);
-    }
-  }
+  // CR-3: Home is now a single My Board view (Sections removed). No tabs for global views.
 }
 
 function renderTopbar() {
@@ -358,11 +356,13 @@ function renderTopbar() {
   const usersView = S.view === 'users';
   const timelineView = S.view === 'timeline';
   const archiveView = S.view === 'archive';
+  const homeView = S.view === 'home' || S.view === 'myboard';
   const title = $('#project-title');
   const label = usersView ? 'Settings / Users'
     : timelineView ? 'Timeline'
     : archiveView ? 'Archive'
-    : (p ? `${projectIconOf(p)} ${p.name}` : 'Home');
+    : homeView ? 'My Board'
+    : (p ? `${projectIconOf(p)} ${p.name}` : 'My Board');
   title.textContent = label;
   $('#btn-new-task').style.display = (p && !usersView) ? '' : 'none';
   const ps = $('#btn-project-settings');
@@ -416,12 +416,12 @@ function render() {
 function renderContent() {
   const content = $('#content');
   content.innerHTML = '';
-  if (S.view === 'home') { S.projectId = null; return renderHome(content); }
-  if (S.view === 'myboard') { S.projectId = null; return renderHome(content); }
+  content.classList.toggle('timeline-view', S.view === 'timeline');
+  if (S.view === 'home' || S.view === 'myboard') { S.projectId = null; S.view = 'home'; return renderHome(content); }
   if (S.view === 'timeline') { S.projectId = null; return renderTimeline(content); }
   if (S.view === 'archive') return renderArchive(content);
   if (S.view === 'users') return renderUsers(content);
-  if (!project()) { S.projectId = null; S.view = (S.homeBoard.mode === 'board') ? 'myboard' : 'home'; return renderHome(content); }
+  if (!project()) { S.projectId = null; S.view = 'home'; return renderHome(content); }
   if (S.view === 'overview') return renderOverview(content);
   if (S.view === 'board') return renderBoard(content);
   if (S.view === 'list') return renderList(content);
@@ -450,7 +450,8 @@ function selectTask(tid) {
 function visibleTasks() {
   const p = project();
   if (!p) return [];
-  let tasks = tasksOf(p.id);
+  // Done == Archive: tasksOf already excludes archived; also exclude legacy done.
+  let tasks = tasksOf(p.id).filter(t => t.status !== 'done');
   if (S.filters.label) tasks = tasks.filter(t => (t.label_ids || []).includes(S.filters.label));
   if (S.filters.module) tasks = tasks.filter(t => t.module_id === S.filters.module);
   if (S.filters.assignee) {
@@ -459,7 +460,7 @@ function visibleTasks() {
     else tasks = tasks.filter(t => t.assignee_id === S.filters.assignee);
   }
   if (S.filters.watching) tasks = tasks.filter(t => isWatching(t.id));
-  if (S.filters.overdue) tasks = tasks.filter(t => t.due_date && t.due_date < todayStr() && t.status !== 'done');
+  if (S.filters.overdue) tasks = tasks.filter(t => t.due_date && t.due_date < todayStr());
   return tasks;
 }
 
@@ -513,10 +514,9 @@ function cardNode(t, draggable = true) {
   }
   if (t.start_date || t.due_date) {
     const chip = el('span', 'chip date-chip', dateRangeText(t));
-    if (t.due_date && t.status !== 'done') applyDueClass(t, chip);
+    if (t.due_date && !t.archived_at) applyDueClass(t, chip);
     meta.appendChild(chip);
   }
-  if (t.status === 'done') meta.appendChild(el('span', 'chip done-chip', '✓ Done'));
   if (t.watcher_count > 0) {
     const chip = el('span', 'chip eye-chip');
     const icon = el('span', 'icon');
@@ -572,14 +572,33 @@ function renderFilterBar() {
 
 // ---------- board ----------
 
+// Default lanes mirror the backend rule: backlog, oldest todo, oldest doing.
+// Names are ignored (users may rename them); sort_order decides the oldest.
+function isDefaultLane(lane, allLanes) {
+  const lanes = allLanes || lanesOf(lane.project_id);
+  if (!lanes.every(l => l.status)) {
+    return lanes.slice(0, 3).some(l => l.id === lane.id);
+  }
+  const defaults = [
+    lanes.find(l => l.status === 'backlog'),
+    lanes.find(l => l.status === 'todo'),
+    lanes.find(l => l.status === 'doing'),
+  ].filter(Boolean);
+  return defaults.some(l => l.id === lane.id);
+}
+
 function renderBoard(content) {
   const p = project();
   const board = el('div', 'board');
+  const GEAR_SVG = '<span class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.5a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.5h4l.4-2.5a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg></span>';
+  const TRASH_SVG = '<span class="icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M6.5 7l.7 12a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9l.7-12"/><path d="M10 11v6M14 11v6"/></svg></span>';
 
   content.appendChild(renderFilterBar());
 
   const tasks = visibleTasks();
-  for (const lane of lanesOf(p.id)) {
+  // CR-1: hide legacy Done lanes (kept in DB for compat, never shown).
+  const projectLanes = lanesOf(p.id).filter(l => l.status !== 'done');
+  for (const lane of projectLanes) {
     const laneTasks = tasks.filter(t => t.lane_id === lane.id)
       .sort((a, b) => a.sort_order - b.sort_order);
     const laneEl = el('div', 'lane');
@@ -591,10 +610,34 @@ function renderBoard(content) {
     header.appendChild(dot);
     header.appendChild(el('span', 'lane-name', lane.name));
     header.appendChild(el('span', 'lane-count', laneTasks.length));
-    const addBtn = el('button', 'lane-add', '+');
-    addBtn.title = `New item in ${lane.name}`;
-    addBtn.onclick = () => openNewTask(lane.id);
-    header.appendChild(addBtn);
+
+    if (!isDefaultLane(lane, projectLanes)) {
+      const actions = el('div', 'label-actions');
+      actions.style.marginLeft = 'auto';
+      const edit = document.createElement('button');
+      edit.className = 'icon-btn';
+      edit.title = 'Edit lane';
+      edit.setAttribute('aria-label', `Edit lane ${lane.name}`);
+      edit.innerHTML = GEAR_SVG;
+      edit.onclick = e => { e.stopPropagation(); openEditLane(lane.id); };
+      const del = document.createElement('button');
+      del.className = 'icon-btn danger-btn';
+      del.title = 'Delete lane';
+      del.setAttribute('aria-label', `Delete lane ${lane.name}`);
+      del.innerHTML = TRASH_SVG;
+      del.onclick = async e => {
+        e.stopPropagation();
+        const count = tasksOf(p.id).filter(t => t.lane_id === lane.id).length;
+        if (!confirm(`Delete lane '${lane.name}'? Its ${count} items move to Backlog.`)) return;
+        try {
+          await api(`/lanes/${lane.id}`, { method: 'DELETE' });
+          await refresh();
+          toast('Lane deleted.');
+        } catch (err) { fail(err); }
+      };
+      actions.append(edit, del);
+      header.appendChild(actions);
+    }
     laneEl.appendChild(header);
 
     const body = el('div', 'lane-body');
@@ -651,17 +694,213 @@ function addCardButton(lane) {
 }
 
 function bindCardDrag() {
+  ensureArchiveTray();
   document.querySelectorAll('.card[draggable="true"]').forEach(card => {
     card.addEventListener('dragstart', e => {
       e.dataTransfer.setData('text/plain', card.dataset.id);
       e.dataTransfer.effectAllowed = 'move';
+      window._archiveDragId = card.dataset.id;
+      window._archiveDragCard = card;
+      showArchiveTray();
       requestAnimationFrame(() => card.classList.add('dragging'));
     });
-    card.addEventListener('dragend', () => card.classList.remove('dragging'));
+    card.addEventListener('dragend', () => {
+      card.classList.remove('dragging');
+      if (!window._archiveDropHappened) hideArchiveTray();
+      window._archiveDropHappened = false;
+      window._archiveDragId = null;
+      window._archiveDragCard = null;
+    });
   });
 }
 
+// ---------- CR-1: archive tray (reveal on drag, postcard submit) ----------
+let _trayBound = false;
+function ensureArchiveTray() {
+  const tray = $('#archive-tray');
+  if (!tray || _trayBound) return;
+  _trayBound = true;
+  tray.addEventListener('dragover', e => {
+    if (!window._archiveDragId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    tray.classList.add('drag-over');
+  });
+  tray.addEventListener('dragleave', () => tray.classList.remove('drag-over'));
+  tray.addEventListener('drop', async e => {
+    e.preventDefault();
+    tray.classList.remove('drag-over');
+    const tid = window._archiveDragId || e.dataTransfer.getData('text/plain');
+    const card = window._archiveDragCard;
+    // Capture the real target BEFORE hiding the tray (hidden = display:none → zero rect).
+    const targetRect = (document.querySelector('#btn-archive') || tray).getBoundingClientRect();
+    window._archiveDropHappened = true;
+    if (!tid) { hideArchiveTray(); return; }
+    await archiveWithPostcard(tid, card, targetRect);
+    window._archiveDragId = null;
+    window._archiveDragCard = null;
+  });
+}
+function showArchiveTray() {
+  const tray = $('#archive-tray');
+  if (!tray) return;
+  tray.classList.remove('drag-over');
+  tray.classList.remove('hidden');
+  tray.setAttribute('aria-hidden', 'false');
+}
+function hideArchiveTray() {
+  const tray = $('#archive-tray');
+  if (!tray) return;
+  tray.classList.remove('drag-over');
+  tray.classList.add('hidden');
+  tray.setAttribute('aria-hidden', 'true');
+}
+function resolveArchiveTargetRect() {
+  const btn = document.querySelector('#btn-archive');
+  if (btn) return btn.getBoundingClientRect();
+  const tray = $('#archive-tray');
+  // Only measure the tray when it is actually visible; a hidden tray has a zero rect.
+  if (tray && getComputedStyle(tray).visibility !== 'hidden' && tray.getClientRects().length) {
+    return tray.getBoundingClientRect();
+  }
+  return { left: window.innerWidth - 100, top: window.innerHeight / 2, width: 0, height: 0 };
+}
+async function archiveWithPostcard(tid, cardEl, targetRect) {
+  const t = taskById(tid);
+  const layer = $('#postcard-layer');
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const doApi = async () => {
+    try {
+      await api(`/tasks/${tid}/archive`, { method: 'POST' });
+      await refresh();
+      const tray = $('#archive-tray');
+      if (tray) { tray.classList.remove('hidden'); tray.classList.add('bump'); setTimeout(() => { tray.classList.add('hidden'); tray.classList.remove('bump'); }, 600); }
+      toast(`📮 ${t ? taskDisplayId(t) : 'Task'} submitted to Archive`);
+    } catch (err) { fail(err); }
+  };
+  if (!layer || reduceMotion || !cardEl) { hideArchiveTray(); await doApi(); return; }
+  try {
+    const r = cardEl.getBoundingClientRect();
+    const tr = targetRect || resolveArchiveTargetRect();
+    const fly = document.createElement('div');
+    fly.className = 'postcard-fly';
+    const proj = t ? S.data.projects.find(p => p.id === t.project_id) : null;
+    fly.innerHTML = `<div class="pc-stamp">${proj ? projectIconOf(proj) : '📁'}</div>` +
+      `<div class="pc-id">${t ? taskDisplayId(t) : ''} · POSTCARD</div>` +
+      `<div class="pc-title">${esc(t ? t.title : 'Archived')}</div>` +
+      `<div class="pc-postmark">Submitted ${new Date().toISOString().slice(0, 10)} → Archive ✈️</div>`;
+    fly.style.left = r.left + 'px';
+    fly.style.top = r.top + 'px';
+    layer.appendChild(fly);
+    const dx = (tr.left + tr.width / 2) - (r.left + r.width / 2);
+    const dy = (tr.top + tr.height / 2) - (r.top + r.height / 2);
+    requestAnimationFrame(() => {
+      fly.style.transform = `translate(${dx}px, ${dy}px) rotate(8deg) scale(.55)`;
+      fly.style.opacity = '.15';
+    });
+    // Hide the tray only once the postcard is in flight, not before measuring the target.
+    setTimeout(hideArchiveTray, 120);
+    await new Promise(res => setTimeout(res, 620));
+    fly.remove();
+  } catch { /* fall through to API */ }
+  await doApi();
+}
+
 // ---------- list ----------
+
+function taskTableNode(tasks, { showProject = false, showActions = false } = {}) {
+  // CR-4: shared List/Archive table. Fixed layout so widths stay consistent across projects;
+  // Title flexes and truncates with ... (full text in tooltip).
+  const table = el('table', 'list-table' + (showProject ? ' has-project' : ''));
+  const head = el('tr');
+  const cols = [
+    ['ID', 'col-id'], ['Title', 'col-title'], ['Owner', 'col-owner'],
+  ];
+  if (showProject) cols.push(['Project', 'col-project']);
+  cols.push(['Lane', 'col-lane'], ['Type', 'col-type']);
+  // Archive (showActions) drops Priority + Labels to fit horizontally; List keeps them.
+  if (!showActions) cols.push(['Priority', 'col-priority']);
+  cols.push(['Start', 'col-date'], ['Due', 'col-date']);
+  if (!showActions) cols.push(['Labels', 'col-labels']);
+  if (showActions) cols.push(['Archived', 'col-archived'], ['Actions', 'col-actions']);
+  for (const [h, cls] of cols) head.appendChild(el('th', cls, h));
+  const thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
+  const tbody = el('tbody');
+  for (const t of tasks) {
+    const row = el('tr');
+    row.appendChild(el('td', 'card-id col-id', taskDisplayId(t)));
+    // td stays a table-cell; flex lives on inner wrapper so border-collapse is preserved.
+    const title = el('td', 'col-title title-cell');
+    const titleInner = el('div', 'title-cell-inner');
+    titleInner.appendChild(el('span', 'type-ico', TYPE_ICONS[t.kind] || '◻︎'));
+    const name = el('span', 'ellipsis', t.title);
+    name.title = t.title;
+    titleInner.appendChild(name);
+    title.appendChild(titleInner);
+    title.title = t.title;
+    row.appendChild(title);
+    const owner = el('td', 'col-owner');
+    owner.appendChild(assigneeBadge(t));
+    row.appendChild(owner);
+    if (showProject) {
+      const p = S.data.projects.find(p => p.id === t.project_id);
+      const pc = el('td', 'col-project', p ? `${projectIconOf(p)} ${p.name}` : '');
+      pc.title = p ? p.name : '';
+      row.appendChild(pc);
+    }
+    const lane = S.data.lanes.find(l => l.id === t.lane_id);
+    const laneTd = el('td', 'col-lane', lane ? lane.name : '');
+    laneTd.title = lane ? lane.name : '';
+    row.appendChild(laneTd);
+    row.appendChild(el('td', 'col-type', KIND_LABEL[t.kind]));
+    // Archive (showActions) omits Priority + Labels cells to match header.
+    if (!showActions) row.appendChild(el('td', 'col-priority', PRIORITY_LABEL[t.priority]));
+    row.appendChild(el('td', 'card-id col-date', t.start_date || ''));
+    row.appendChild(el('td', 'card-id col-date', t.due_date || ''));
+    if (!showActions) {
+      const labels = el('td', 'col-labels');
+      for (const lid of (t.label_ids || [])) {
+        const l = labelById(lid);
+        if (!l) continue;
+        const chip = el('span', 'chip');
+        const dot = el('span', 'dot');
+        dot.style.background = l.color;
+        chip.appendChild(dot);
+        chip.appendChild(el('span', null, l.name));
+        labels.appendChild(chip);
+      }
+      row.appendChild(labels);
+    }
+    if (showActions) {
+      row.appendChild(el('td', 'card-id col-date col-archived', t.archived_at ? fmtTime(t.archived_at) : ''));
+      const act = el('td', 'col-actions');
+      act.style.whiteSpace = 'nowrap';
+      const restore = el('button', 'ghost-btn', 'Restore');
+      restore.style.padding = '4px 10px';
+      restore.onclick = async e => {
+        e.stopPropagation();
+        try { await api(`/tasks/${t.id}/restore`, { method: 'POST' }); await refresh(); toast(`Restored ${taskDisplayId(t)}`); }
+        catch (err) { fail(err); }
+      };
+      const del = el('button', 'ghost-btn', 'Delete');
+      del.style.padding = '4px 10px';
+      del.style.marginLeft = '6px';
+      del.onclick = async e => {
+        e.stopPropagation();
+        if (!confirm(`Delete ${taskDisplayId(t)} “${t.title}” for good? This cannot be undone.`)) return;
+        try { await api(`/tasks/${t.id}?yes=1`, { method: 'DELETE' }); await refresh(); toast(`Deleted ${taskDisplayId(t)}`); }
+        catch (err) { fail(err); }
+      };
+      act.appendChild(restore);
+      act.appendChild(del);
+      row.appendChild(act);
+    }
+    row.onclick = () => { selectTask(t.id); openPanel(); };
+    tbody.appendChild(row);
+  }
+  table.appendChild(tbody);
+  return table;
+}
 
 function renderList(content) {
   const p = project();
@@ -669,44 +908,9 @@ function renderList(content) {
   const tasks = visibleTasks().sort((a, b) =>
     a.lane_id === b.lane_id ? a.sort_order - b.sort_order : laneOrder(p.id, a.lane_id) - laneOrder(p.id, b.lane_id));
   if (!tasks.length) return emptyState(content, 'No work items yet', 'Add the first one from the board or + New item.');
-
-  const table = el('table', 'list-table');
-  const head = el('tr');
-  for (const h of ['ID', 'Title', 'Owner', 'Lane', 'Type', 'Priority', 'Start', 'Due', 'Labels']) head.appendChild(el('th', null, h));
-  const thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
-  const tbody = el('tbody');
-  for (const t of tasks) {
-    const row = el('tr');
-    row.appendChild(el('td', 'card-id', taskDisplayId(t)));
-    const title = el('td');
-    title.appendChild(el('span', 'type-ico', TYPE_ICONS[t.kind])); title.append(' ' + t.title);
-    row.appendChild(title);
-    const owner = el('td');
-    owner.appendChild(assigneeBadge(t));
-    row.appendChild(owner);
-    const lane = S.data.lanes.find(l => l.id === t.lane_id);
-    row.appendChild(el('td', null, lane ? lane.name : ''));
-    row.appendChild(el('td', null, KIND_LABEL[t.kind]));
-    row.appendChild(el('td', null, PRIORITY_LABEL[t.priority]));
-    row.appendChild(el('td', 'card-id', t.start_date || ''));
-    row.appendChild(el('td', 'card-id', t.due_date || ''));
-    const labels = el('td');
-    for (const lid of (t.label_ids || [])) {
-      const l = labelById(lid);
-      if (!l) continue;
-      const chip = el('span', 'chip');
-      const dot = el('span', 'dot');
-      dot.style.background = l.color;
-      chip.appendChild(dot);
-      chip.appendChild(el('span', null, l.name));
-      labels.appendChild(chip);
-    }
-    row.appendChild(labels);
-    row.onclick = () => { selectTask(t.id); openPanel(); };
-    tbody.appendChild(row);
-  }
-  table.appendChild(tbody);
-  content.appendChild(table);
+  const wrap = el('div', 'list-wrap');
+  wrap.appendChild(taskTableNode(tasks, { showProject: false, showActions: false }));
+  content.appendChild(wrap);
 }
 
 function laneOrder(pid, laneId) {
@@ -717,9 +921,12 @@ function laneOrder(pid, laneId) {
 
 function renderOverview(content) {
   const p = project();
-  const tasks = tasksOf(p.id);
-  const done = tasks.filter(t => t.status === 'done');
-  const open = tasks.filter(t => t.status !== 'done');
+  // CR-1: Done == Archive. Progress counts archived as done (legacy done kept for compat).
+  const all = tasksOf(p.id, true);
+  const done = all.filter(t => t.archived_at || t.status === 'done');
+  // tasksOf excludes archived; also exclude legacy done so open == visible board.
+  const tasks = tasksOf(p.id).filter(t => t.status !== 'done');
+  const open = tasks;
   const today = todayStr();
   const week = weekStr();
   const overdue = open.filter(t => t.due_date && t.due_date < today);
@@ -727,8 +934,8 @@ function renderOverview(content) {
   const doing = open.filter(t => t.status === 'doing');
 
   const grid = el('div', 'overview-grid');
-  grid.appendChild(overviewCard('Progress', `${done.length} of ${tasks.length} done`, tasks.length ? done.length / tasks.length : 0));
-  grid.appendChild(overviewCard('In progress', `${doing.length} items`, null, doing));
+  grid.appendChild(overviewCard('Progress', `${done.length} of ${all.length} done`, all.length ? done.length / all.length : 0));
+  grid.appendChild(overviewCard('In Progress', `${doing.length} items`, null, doing));
   grid.appendChild(overviewCard('Overdue', `${overdue.length} items`, null, overdue));
   grid.appendChild(overviewCard('Due this week', `${dueWeek.length} items`, null, dueWeek));
   content.appendChild(grid);
@@ -766,14 +973,15 @@ function renderOverview(content) {
   labelStats.style.marginTop = '14px';
   labelStats.appendChild(el('h3', null, 'Labels'));
   for (const l of labelsOf(p.id)) {
+    const withLabelAll = all.filter(t => (t.label_ids || []).includes(l.id));
     const withLabel = tasks.filter(t => (t.label_ids || []).includes(l.id));
-    const lDone = withLabel.filter(t => t.status === 'done');
+    const lDone = withLabelAll.filter(t => t.archived_at || t.status === 'done');
     const row = el('div', 'mini-task');
     const dot = el('span', 'label-dot');
     dot.style.background = l.color;
     row.appendChild(dot);
     row.appendChild(el('span', null, l.name));
-    row.appendChild(el('span', 'label-count', `${lDone.length}/${withLabel.length} done`));
+    row.appendChild(el('span', 'label-count', `${lDone.length}/${withLabelAll.length} done`));
     row.onclick = () => { S.filters.label = l.id; S.view = 'board'; render(); };
     labelStats.appendChild(row);
   }
@@ -852,14 +1060,14 @@ function renderModules(content) {
     head.appendChild(actions);
     card.appendChild(head);
     card.appendChild(el('p', null, m.description || ' '));
-    const tasks = tasksOf(p.id).filter(t => t.module_id === m.id);
-    const done = tasks.filter(t => t.status === 'done').length;
+    const tasksAll = tasksOf(p.id, true).filter(t => t.module_id === m.id);
+    const done = tasksAll.filter(t => t.archived_at || t.status === 'done').length;
     const bar = el('div', 'progress-bar');
     const fill = el('i');
-    fill.style.width = tasks.length ? `${Math.round(done / tasks.length * 100)}%` : '0%';
+    fill.style.width = tasksAll.length ? `${Math.round(done / tasksAll.length * 100)}%` : '0%';
     bar.appendChild(fill);
     card.appendChild(bar);
-    card.appendChild(el('div', 'card-id', `${done}/${tasks.length} done · click to filter`));
+    card.appendChild(el('div', 'card-id', `${done}/${tasksAll.length} done · click to filter`));
     grid.appendChild(card);
   }
   content.appendChild(grid);
@@ -978,66 +1186,18 @@ function openEditLabel(lid) {
 
 // ---------- home & archive ----------
 
-function miniRow(t, showProject) {
-  const row = el('div', 'mini-task');
-  row.appendChild(assigneeBadge(t));
-  row.appendChild(el('span', 'card-id', taskDisplayId(t)));
-  row.appendChild(el('span', 'mini-title', t.title));
-  if (showProject) {
-    const p = S.data.projects.find(p => p.id === t.project_id);
-    row.appendChild(el('span', 'label-count', p ? p.name : ''));
-  }
-  row.onclick = () => {
-    if (t.project_id !== S.projectId) selectProject(t.project_id);
-    selectTask(t.id);
-    openPanel();
-  };
-  return row;
-}
-
 function renderHome(content) {
   if (!S.me) return emptyState(content, 'Sign in to see your board', 'Log in to see the work assigned to you.');
-  // S.view is the source of truth now ('home' = Sections, 'myboard' = My Board).
-  // Keep S.homeBoard.mode in sync for legacy prefs/back-compat.
-  const mode = (S.view === 'myboard') ? 'board' : 'sections';
-  if (S.homeBoard.mode !== mode) { S.homeBoard.mode = mode; saveHomeBoard(); }
-  if (mode === 'board') {
-    content.appendChild(renderHomeToolbar());
-    return renderHomeBoard(content);
-  }
-  return renderHomeSections(content);
-}
-
-function renderHomeSections(content) {
-  const all = S.data.tasks.filter(t => !t.archived_at);
-  const open = all.filter(t => t.status !== 'done');
-  const me = S.me ? S.me.id : null;
-  const today = todayStr();
-  const week = weekStr();
-  const assigned = me ? open.filter(t => t.assignee_id === me) : [];
-  const watching = me ? all.filter(t => isWatching(t.id)) : [];
-  const groups = [
-    ['Assigned to me', assigned, 'Nothing assigned to you.'],
-    ['Watching', watching, 'Not watching anything yet.'],
-    ['Overdue', open.filter(t => t.due_date && t.due_date < today), 'Nothing here — nice.'],
-    ['Due this week', open.filter(t => t.due_date && t.due_date >= today && t.due_date <= week), 'Nothing here — nice.'],
-    ['In progress', open.filter(t => t.status === 'doing'), 'Nothing here — nice.'],
-  ];
-  const grid = el('div', 'overview-grid');
-  for (const [title, tasks, empty] of groups) {
-    const card = el('div', 'overview-card');
-    card.appendChild(el('h3', null, title + (tasks.length ? ` · ${tasks.length}` : '')));
-    if (!tasks.length) card.appendChild(el('div', 'hint', empty));
-    for (const t of tasks.slice(0, 8)) card.appendChild(miniRow(t, true));
-    if (tasks.length > 8) card.appendChild(el('div', 'hint', `…and ${tasks.length - 8} more`));
-    grid.appendChild(card);
-  }
-  content.appendChild(grid);
+  // CR-3: Home is now My Board only (Sections removed). Unified Me-board.
+  // Legacy S.view='myboard' kept for back-compat, mapped to home.
+  if (S.view === 'myboard') S.view = 'home';
+  content.appendChild(renderHomeToolbar());
+  return renderHomeBoard(content);
 }
 
 // ---------- home: my board (all projects, unified statuses) ----------
-
-const HOME_COLUMNS = [['backlog', 'Backlog'], ['todo', 'To Do'], ['doing', 'Doing'], ['done', 'Done']];
+// CR-1 soft merge: no Done column. Done == Archive (archived tasks hidden).
+const HOME_COLUMNS = [['backlog', 'Backlog'], ['todo', 'To Do'], ['doing', 'In Progress']];
 const HOME_PRIO_RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
 
 function renderHomeToolbar() {
@@ -1054,10 +1214,6 @@ function renderHomeToolbar() {
   field.appendChild(sel);
   bar.appendChild(field);
 
-  const doneBtn = el('button', 'ghost-btn toggle' + (hb.hideDone ? ' on' : ''), 'Hide done');
-  doneBtn.onclick = () => { hb.hideDone = !hb.hideDone; saveHomeBoard(); render(); };
-  bar.appendChild(doneBtn);
-
   const overBtn = el('button', 'ghost-btn toggle' + (hb.overdueOnly ? ' on' : ''), 'Overdue');
   overBtn.onclick = () => { hb.overdueOnly = !hb.overdueOnly; saveHomeBoard(); render(); };
   bar.appendChild(overBtn);
@@ -1070,17 +1226,17 @@ function renderHomeToolbar() {
 function homeBoardTasks() {
   const hb = S.homeBoard;
   const today = todayStr();
-  let tasks = S.data.tasks.filter(t => !t.archived_at && S.me && t.assignee_id === S.me.id);
+  // CR-3: only assigned to current active user. Done excluded (== Archive).
+  let tasks = S.data.tasks.filter(t => !t.archived_at && t.status !== 'done' && S.me && t.assignee_id === S.me.id);
   if (hb.projectFilter) tasks = tasks.filter(t => t.project_id === hb.projectFilter);
-  if (hb.hideDone) tasks = tasks.filter(t => t.status !== 'done');
-  if (hb.overdueOnly) tasks = tasks.filter(t => t.due_date && t.due_date < today && t.status !== 'done');
+  if (hb.overdueOnly) tasks = tasks.filter(t => t.due_date && t.due_date < today);
   return tasks;
 }
 
 function homeBoardSort(a, b) {
   const today = todayStr();
-  const aOverdue = a.due_date && a.due_date < today && a.status !== 'done' ? 0 : 1;
-  const bOverdue = b.due_date && b.due_date < today && b.status !== 'done' ? 0 : 1;
+  const aOverdue = a.due_date && a.due_date < today ? 0 : 1;
+  const bOverdue = b.due_date && b.due_date < today ? 0 : 1;
   if (aOverdue !== bOverdue) return aOverdue - bOverdue;
   if (a.due_date !== b.due_date) {
     if (!a.due_date) return 1;
@@ -1096,15 +1252,13 @@ function homeBoardSort(a, b) {
 function homeBoardCard(t) {
   const wrap = el('div', 'home-board-card');
 
+  // Single project line: dot + name only. ID lives in cardNode, lane lives in column header.
   const project = S.data.projects.find(p => p.id === t.project_id);
-  const lane = S.data.lanes.find(l => l.id === t.lane_id);
   const ctx = el('div', 'global-card-project');
   const dot = el('span', 'project-dot');
   dot.style.background = (project && COLOR_TOKENS[project.color]) || 'var(--accent)';
   ctx.appendChild(dot);
-  ctx.appendChild(el('span', 'card-id', taskDisplayId(t)));
-  ctx.appendChild(el('span', 'project-name', project ? project.name : 'Unknown project'));
-  if (lane) ctx.appendChild(el('span', 'lane-name', `· ${lane.name}`));
+  ctx.appendChild(el('span', 'project-name', project ? `${projectIconOf(project)} ${project.name}` : 'Unknown project'));
   wrap.appendChild(ctx);
 
   wrap.appendChild(cardNode(t));
@@ -1125,7 +1279,7 @@ function bindHomeColumnDrop(laneEl, body, status) {
     const dragged = taskById(tid);
     if (!dragged) return;
 
-    const lanes = lanesOf(dragged.project_id);
+    const lanes = lanesOf(dragged.project_id).filter(l => l.status !== 'done');
     const targetLane = lanes.find(l => l.status === status) || lanes[0];
     if (!targetLane) return;
 
@@ -1184,24 +1338,52 @@ function renderHomeBoard(content) {
 }
 
 function renderArchive(content) {
-  const archived = S.data.tasks.filter(t => t.archived_at);
-  if (!archived.length) return emptyState(content, 'Archive is empty', 'Archived work items rest here, with their history.');
-  const grid = el('div', 'module-grid archive-list');
-  for (const t of archived) {
-    const card = el('div', 'module-card');
-    const p = S.data.projects.find(p => p.id === t.project_id);
-    card.appendChild(el('div', 'card-id', `${taskDisplayId(t)} · ${p ? p.name : ''}`));
-    card.appendChild(el('h3', null, t.title));
-    const restore = el('button', 'ghost-btn', 'Restore');
-    restore.onclick = async e => {
-      e.stopPropagation();
-      try { await api(`/tasks/${t.id}/restore`, { method: 'POST' }); await refresh(); toast(`Restored ${taskDisplayId(t)}`); }
-      catch (err) { fail(err); }
-    };
-    card.appendChild(restore);
-    grid.appendChild(card);
+  // CR-4: Archive mirrors List UI/behaviour (global table + filters + open/restore/delete).
+  const f = S.archiveFilters;
+  const bar = el('div', 'toolbar-row');
+  const projField = el('label', 'filter-field');
+  projField.appendChild(el('span', 'filter-label', 'Project'));
+  const projSel = document.createElement('select');
+  for (const [v, text] of [['', 'All projects'], ...activeProjects().map(p => [p.id, `${projectIconOf(p)} ${p.name}`])]) {
+    const o = el('option', null, text); o.value = v; projSel.appendChild(o);
   }
-  content.appendChild(grid);
+  projSel.value = f.project || '';
+  projSel.onchange = () => { f.project = projSel.value; saveArchiveFilters(); render(); };
+  projField.appendChild(projSel);
+  bar.appendChild(projField);
+
+  const aField = el('label', 'filter-field');
+  aField.appendChild(el('span', 'filter-label', 'Assignee'));
+  const aSel = document.createElement('select');
+  for (const [v, text] of [['', 'All'], ['me', 'Me'], ['none', 'Unassigned'], ...activeUsers().map(u => [u.id, u.display_name])]) {
+    const o = el('option', null, text); o.value = v; aSel.appendChild(o);
+  }
+  aSel.value = f.assignee || '';
+  aSel.onchange = () => { f.assignee = aSel.value; saveArchiveFilters(); render(); };
+  aField.appendChild(aSel);
+  bar.appendChild(aField);
+
+  const overBtn = el('button', 'ghost-btn toggle' + (f.overdue ? ' on' : ''), 'Overdue');
+  overBtn.onclick = () => { f.overdue = !f.overdue; saveArchiveFilters(); render(); };
+  bar.appendChild(overBtn);
+  content.appendChild(bar);
+
+  const today = todayStr();
+  let archived = S.data.tasks.filter(t => t.archived_at);
+  if (f.project) archived = archived.filter(t => t.project_id === f.project);
+  if (f.assignee) {
+    if (f.assignee === 'me') archived = archived.filter(t => S.me && t.assignee_id === S.me.id);
+    else if (f.assignee === 'none') archived = archived.filter(t => !t.assignee_id);
+    else archived = archived.filter(t => t.assignee_id === f.assignee);
+  }
+  if (f.overdue) archived = archived.filter(t => t.due_date && t.due_date < today);
+  archived.sort((a, b) => (b.archived_at || 0) - (a.archived_at || 0));
+
+  if (!archived.length) return emptyState(content, 'Archive is empty', 'Done work lands here. Drag a card to the 📮 tray, or use Archive in the task panel.');
+  content.appendChild(el('div', 'hint', `${archived.length} archived · click a row to open, Restore to bring back, Delete for good.`));
+  const wrap = el('div', 'list-wrap');
+  wrap.appendChild(taskTableNode(archived, { showProject: true, showActions: true }));
+  content.appendChild(wrap);
 }
 
 // ---------- cross-project timeline (Gantt) ----------
@@ -1244,9 +1426,9 @@ function taskBarRange(t) {
 function timelineFiltered() {
   const tl = S.timeline;
   const today = todayStr();
-  let tasks = S.data.tasks.filter(t => !t.archived_at);
-  if (tl.hideDone) tasks = tasks.filter(t => t.status !== 'done');
-  if (tl.overdueOnly) tasks = tasks.filter(t => t.due_date && t.due_date < today && t.status !== 'done');
+  // CR-1: Done == Archive. Archived excluded; legacy done kept for compat but hidden.
+  let tasks = S.data.tasks.filter(t => !t.archived_at && t.status !== 'done');
+  if (tl.overdueOnly) tasks = tasks.filter(t => t.due_date && t.due_date < today);
   if (tl.assignee) {
     if (tl.assignee === 'me') tasks = tasks.filter(t => S.me && t.assignee_id === S.me.id);
     else if (tl.assignee === 'none') tasks = tasks.filter(t => !t.assignee_id);
@@ -1263,6 +1445,90 @@ function openTimelineTask(tid) {
   if (row) row.classList.add('selected');
   renderTaskPanel();
   openPanel();
+}
+
+// CR-2: draggable bars — move whole bar, resize via edges. Snap to day, PATCH on drop.
+function bindTlBarDrag(bar, handleL, handleR, task, range, win) {
+  const startDate = tlParse(range.s);
+  const endDate = tlParse(range.e);
+  let mode = null, startX = 0, moved = false, curS = range.s, curE = range.e;
+
+  const preview = (ns, ne) => {
+    curS = ns; curE = ne;
+    const cs = ns < win.startStr ? win.startStr : ns;
+    const ce = ne > win.endStr ? win.endStr : ne;
+    const off = tlDiff(win.start, tlParse(cs));
+    const span = tlDiff(tlParse(cs), tlParse(ce)) + 1;
+    bar.style.left = (off * TL_DAY_W + 3) + 'px';
+    bar.style.width = Math.max(12, span * TL_DAY_W - 6) + 'px';
+    bar.title = `${taskDisplayId(task)} · ${task.title}\n${ns} → ${ne}`;
+    bar.classList.add('tl-preview');
+  };
+
+  const onMove = e => {
+    if (!mode) return;
+    const dx = e.clientX - startX;
+    const delta = Math.round(dx / TL_DAY_W);
+    if (delta !== 0) moved = true;
+    if (mode === 'move') {
+      const ns = tlToStr(tlAddDays(startDate, delta));
+      const ne = tlToStr(tlAddDays(endDate, delta));
+      preview(ns, ne);
+    } else if (mode === 'resize-l') {
+      let ns = tlToStr(tlAddDays(startDate, delta));
+      if (ns > curE) ns = curE;
+      preview(ns, curE);
+    } else if (mode === 'resize-r') {
+      let ne = tlToStr(tlAddDays(endDate, delta));
+      if (ne < curS) ne = curS;
+      preview(curS, ne);
+    }
+  };
+
+  const onUp = async e => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window._tlDragging = false;
+    bar.classList.remove('tl-dragging', 'tl-preview');
+    if (e && e.pointerId !== undefined && bar.hasPointerCapture && bar.hasPointerCapture(e.pointerId)) {
+      try { bar.releasePointerCapture(e.pointerId); } catch {}
+    }
+    if (!moved) return; // treat as click — row handler opens panel
+    window._tlMoved = true;
+    setTimeout(() => { window._tlMoved = false; }, 50);
+    if (curS === range.s && curE === range.e) return;
+    try {
+      window._tlDragging = true;
+      await patchTask(task.id, { start_date: curS, due_date: curE });
+      toast(`Moved ${taskDisplayId(task)} → ${curS} → ${curE}`);
+    } catch (err) {
+      fail(err);
+      await refresh();
+    } finally {
+      window._tlDragging = false;
+    }
+  };
+
+  const onDown = (m, e) => {
+    e.stopPropagation();
+    e.preventDefault();
+    mode = m; startX = e.clientX; moved = false;
+    curS = range.s; curE = range.e;
+    window._tlDragging = true;
+    window._tlMoved = false;
+    bar.classList.add('tl-dragging');
+    try { bar.setPointerCapture(e.pointerId); } catch {}
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  bar.addEventListener('pointerdown', e => {
+    if (e.target === handleL) return; // handled below
+    if (e.target === handleR) return;
+    onDown('move', e);
+  });
+  handleL.addEventListener('pointerdown', e => onDown('resize-l', e));
+  handleR.addEventListener('pointerdown', e => onDown('resize-r', e));
 }
 
 function renderTimeline(content) {
@@ -1322,9 +1588,6 @@ function renderTimeline(content) {
   const projOpts = [['', 'All projects'], ...activeProjects().map(p => [p.id, `${projectIconOf(p)} ${p.name}`])];
   bar.appendChild(mkSelect('Project', tl.projectFilter || '', projOpts, v => { tl.projectFilter = v; }));
 
-  const doneBtn = el('button', 'ghost-btn toggle' + (tl.hideDone ? ' on' : ''), 'Hide done');
-  doneBtn.onclick = () => { tl.hideDone = !tl.hideDone; saveTimeline(); render(); };
-  bar.appendChild(doneBtn);
   const overBtn = el('button', 'ghost-btn toggle' + (tl.overdueOnly ? ' on' : ''), 'Overdue');
   overBtn.onclick = () => { tl.overdueOnly = !tl.overdueOnly; saveTimeline(); render(); };
   bar.appendChild(overBtn);
@@ -1429,7 +1692,7 @@ function renderTimeline(content) {
       const lab = el('div', 'tl-label');
       lab.appendChild(assigneeBadge(t));
       const txt = el('div', 'tl-label-text');
-      txt.appendChild(el('div', 'tl-label-id', `${taskDisplayId(t)}${t.status === 'done' ? ' ✓' : ''}`));
+      txt.appendChild(el('div', 'tl-label-id', taskDisplayId(t)));
       const titleDiv = el('div', 'tl-label-title', t.title);
       titleDiv.title = t.title;
       txt.appendChild(titleDiv);
@@ -1460,20 +1723,30 @@ function renderTimeline(content) {
       const off = tlDiff(win.start, tlParse(cs));
       const span = tlDiff(tlParse(cs), tlParse(ce)) + 1;
       const b = el('div', 'tl-bar');
+      b.dataset.id = t.id;
       b.style.left = (off * TL_DAY_W + 3) + 'px';
       b.style.width = Math.max(12, span * TL_DAY_W - 6) + 'px';
       const proj = S.data.projects.find(x => x.id === t.project_id);
       b.style.background = COLOR_TOKENS[proj ? proj.color : ''] || 'var(--accent)';
-      if (t.status === 'done') b.classList.add('done');
-      if (t.due_date && t.due_date < todayS && t.status !== 'done') b.classList.add('overdue');
+      if (t.due_date && t.due_date < todayS) b.classList.add('overdue');
       if (r.s < win.startStr) b.classList.add('cut-l');
       if (r.e > win.endStr) b.classList.add('cut-r');
-      b.title = `${taskDisplayId(t)} · ${t.title}\n${r.s} → ${r.e}`;
+      b.title = `${taskDisplayId(t)} · ${t.title}\n${r.s} → ${r.e} · drag to move, edges to resize`;
       b.appendChild(el('span', 'tl-bar-text', t.title));
+      const hl = el('div', 'tl-handle l');
+      hl.title = 'Drag to change start date';
+      const hr = el('div', 'tl-handle r');
+      hr.title = 'Drag to change due date';
+      b.appendChild(hl);
+      b.appendChild(hr);
       track.appendChild(b);
+      bindTlBarDrag(b, hl, hr, t, r, win);
 
       row.appendChild(track);
-      row.onclick = () => openTimelineTask(t.id);
+      row.onclick = () => {
+        if (window._tlMoved) { window._tlMoved = false; return; }
+        openTimelineTask(t.id);
+      };
       inner.appendChild(row);
     }
   }
@@ -1484,8 +1757,9 @@ function renderTimeline(content) {
   requestAnimationFrame(() => {
     if (tl._scrollLeft) scroll.scrollLeft = tl._scrollLeft;
     else if (todayLeft !== null) scroll.scrollLeft = Math.max(0, TL_LABEL_W + todayLeft - scroll.clientWidth * 0.35);
+    if (tl._scrollTop) scroll.scrollTop = tl._scrollTop;
   });
-  scroll.onscroll = () => { tl._scrollLeft = scroll.scrollLeft; };
+  scroll.onscroll = () => { tl._scrollLeft = scroll.scrollLeft; tl._scrollTop = scroll.scrollTop; };
 
   // ---- unscheduled tray ----
   if (unscheduled.length) {
@@ -2147,7 +2421,7 @@ function openNewLane() {
     <h2>New lane</h2>
     <div class="form-row"><label>Name</label><input type="text" id="l-name" placeholder="Review"></div>
     <div class="form-row"><label>Kind of lane</label><select id="l-status">
-      <option value="todo">To Do</option><option value="doing">In Progress</option><option value="done">Done</option>
+      <option value="todo">To Do</option><option value="doing">In Progress</option>
     </select></div>
     <div class="modal-actions">
       <button class="ghost-btn" id="m-cancel">Cancel</button>
@@ -2162,6 +2436,35 @@ function openNewLane() {
   $('#m-create').onclick = submit;
   $('#m-cancel').onclick = closeModal;
   $('#l-name').focus();
+}
+
+function openEditLane(lid) {
+  const lane = S.data.lanes.find(l => l.id === lid);
+  if (!lane) return;
+  modal(`
+    <h2>Edit lane</h2>
+    <div class="form-row"><label>Name</label><input type="text" id="l-edit-name" maxlength="60"></div>
+    <div class="modal-actions">
+      <button class="ghost-btn" id="m-cancel">Cancel</button>
+      <button class="primary-btn" id="m-save">Save</button>
+    </div>`);
+  const nameInput = $('#l-edit-name');
+  nameInput.value = lane.name;
+  const submit = async () => {
+    const name = nameInput.value.trim();
+    if (!name) { toast('A name is required.', true); return; }
+    try {
+      await api(`/lanes/${lane.id}`, { method: 'PATCH', body: { name } });
+      closeModal();
+      await refresh();
+      toast('Lane saved.');
+    } catch (err) { fail(err); }
+  };
+  $('#m-save').onclick = submit;
+  $('#m-cancel').onclick = closeModal;
+  nameInput.focus();
+  nameInput.select();
+  nameInput.onkeydown = e => { if (e.key === 'Enter') submit(); };
 }
 
 function openNewLabel() {
@@ -2350,6 +2653,7 @@ function isTypingInPanel() {
 let pollPending = false;
 async function poll() {
   if (!S.me || S.view === 'login' || S.view === 'setup') return;
+  if (window._tlDragging) { pollPending = true; return; }
   try {
     const { rev } = await api('/rev');
     if (rev === S.data.rev) { pollPending = false; return; }
@@ -2670,6 +2974,7 @@ function bindEvents() {
   loadFilters();
   loadTimeline();
   loadHomeBoard();
+  loadArchiveFilters();
   if (window.matchMedia) {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     if (mq.addEventListener) mq.addEventListener('change', () => { if (S.dark === 'system') applyTheme(); });
