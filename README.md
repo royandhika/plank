@@ -129,6 +129,20 @@ docker compose up -d --build
 # Sidebar → Import → openboard/samples/sample-data.json for demo data
 ```
 
+### VPS deploy (Cloudflare Tunnel + shared network)
+
+The base file stays local-simple. The VPS overlay only attaches Plank to the shared external network so your existing cloudflared container can reach it — local usage is unchanged.
+
+```bash
+# one time on the VPS (skip if the network already exists)
+docker network create network-satriaroy70
+
+# deploy (from the repo root on the VPS)
+docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+```
+
+Then in Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostname: `<plank.yourdomain.com>` → Service `http://plank:4173`. The overlay defaults `COOKIE_SECURE` to `1` (HTTPS via Cloudflare) and the network to `network-satriaroy70`; override with `SHARED_NETWORK=…` if yours differs. See [`docker-compose.vps.yml`](docker-compose.vps.yml).
+
 Configuration (`PORT`, `HOST`, `PLANK_STORE`, `PLANK_DATA`, `COOKIE_SECURE`, optional `ADMIN_USERNAME` / `ADMIN_DISPLAY_NAME` / `ADMIN_PASSWORD` seed) is documented in [`.env.example`](.env.example) and [`openboard-web/README.md`](openboard-web/README.md).
 
 ## Documentation

@@ -58,6 +58,20 @@ docker compose logs -f         # watch logs
 docker compose down            # switch off (data is kept)
 ```
 
+VPS (Cloudflare Tunnel + shared external network): the base file is intentionally
+network-free for local use. On the VPS, layer the overlay so Plank joins the shared
+network your cloudflared container already uses:
+
+```bash
+docker network create network-satriaroy70   # once; skip if it exists
+docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+```
+
+Then add a tunnel hostname → service `http://plank:4173` (Cloudflare Zero Trust →
+Networks → Tunnels). The overlay defaults the network to `network-satriaroy70`
+(`SHARED_NETWORK=…` overrides) and `COOKIE_SECURE` to `1`. See
+[`docker-compose.vps.yml`](../docker-compose.vps.yml).
+
 Open **http://localhost:4173**. First visit shows the **setup** form (first account → `admin`).
 
 - Data lives in the `plank-data` volume (`/data`: `plank.sqlite` + `backups/`), so

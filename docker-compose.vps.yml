@@ -1,0 +1,31 @@
+# Plank — VPS overlay (Cloudflare Tunnel + shared external network)
+#
+# Your VPS pattern: every app container joins the shared external network,
+# and the already-running cloudflared container routes a hostname to the
+# app over that network (http://plank:4173).
+#
+# Local runs are untouched — just don't pass this file:
+#   local: docker compose up -d --build
+#   vps:   docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
+#
+# One-time VPS setup:
+#   docker network create network-satriaroy70   # skip if it already exists
+# Then in Cloudflare Zero Trust → Networks → Tunnels → <your tunnel> →
+# Public Hostname: <plank.yourdomain.com> → Service http://plank:4173
+#
+# The network name defaults to `network-satriaroy70` and can be overridden:
+#   SHARED_NETWORK=br0 docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d
+
+services:
+  plank:
+    networks:
+      - shared
+    environment:
+      # HTTPS is terminated at Cloudflare, so mark the session cookie Secure.
+      # (The base file leaves this empty for plain http://localhost.)
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+
+networks:
+  shared:
+    name: ${SHARED_NETWORK:-network-satriaroy70}
+    external: true

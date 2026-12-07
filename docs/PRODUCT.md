@@ -25,6 +25,13 @@ From the repository root:
 docker compose up -d --build
 ```
 
+VPS with Cloudflare Tunnel: keep the base file as-is locally; on the VPS run
+`docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build`
+so Plank joins the shared external network (default `network-satriaroy70`,
+`SHARED_NETWORK` overrides) and your cloudflared container can route a hostname
+to `http://plank:4173`. The overlay also defaults `COOKIE_SECURE` to `1`.
+Details in `docker-compose.vps.yml`.
+
 Open **http://localhost:4173**. The first visit shows the **Set up Plank** form. The first account you create becomes the `admin`. If `ADMIN_USERNAME` + `ADMIN_PASSWORD` are set (`.env` / environment) and the DB is empty, that admin is seeded on boot instead — see `openboard-web/README.md`.
 
 Useful Docker commands:
