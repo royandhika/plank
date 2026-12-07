@@ -219,6 +219,19 @@ class Store {
     if (!columns.has('start_date')) {
       this.db.exec('ALTER TABLE task ADD COLUMN start_date TEXT;');
     }
+    this.migrateDoneToArchive();
+  }
+
+  // CR-1 (soft merge): Done == Archive. Existing `done` tasks become archived
+  // (keeps status/completed_at/lane_id for compat + restore). Idempotent.
+  migrateDoneToArchive() {
+    try {
+      const at = now();
+      this.db.prepare(
+        `UPDATE task SET archived_at = COALESCE(archived_at, ?),
+          completed_at = COALESCE(completed_at, ?) WHERE status = 'done' AND archived_at IS NULL`
+      ).run(at, at);
+    } catch { /* fresh DB without task table yet — SCHEMA exec creates it first */ }
   }
 
   bump() { this._rev += 1; return this._rev; }
@@ -477,7 +490,8 @@ class Store {
     this.createLane(row.id, 'Backlog', 'backlog');
     this.createLane(row.id, 'To Do', 'todo');
     this.createLane(row.id, 'In Progress', 'doing');
-    this.createLane(row.id, 'Done', 'done');
+    // CR-1 soft merge: no Done lane for new projects. Legacy Done lanes are
+    // kept in DB (compat/export) but hidden in UI. Done tasks auto-archive.
     this.bump();
     return this.projectOut(this.project(row.id));
   }
@@ -506,6 +520,65 @@ class Store {
       .run(rowId, projectId, clean, st, max + 1);
     this.bump();
     return this.db.prepare('SELECT * FROM lane WHERE id = ?').get(rowId);
+  }
+
+  // The three protected default lanes for a project: the Backlog lane, the
+  // oldest To Do lane and the oldest In Progress lane (by sort_order). This
+  // survives renames and extra lanes sharing the same status. When a status is
+  // missing, fill up to three defaults from the lowest sort_order lanes.
+  isDefaultLane(projectId, laneId) {
+    const lanes = this.db.prepare('SELECT * FROM lane WHERE project_id = ? ORDER BY sort_order').all(projectId);
+    const defaults = new Set();
+    for (const status of ['backlog', 'todo', 'doing']) {
+      const match = lanes.find(l => l.status === status);
+      if (match) defaults.add(match.id);
+    }
+    if (defaults.size < 3) {
+      for (const l of lanes) {
+        if (defaults.size >= 3) break;
+        defaults.add(l.id);
+      }
+    }
+    return defaults.has(laneId);
+  }
+
+  updateLane(lid, patch = {}) {
+    const row = this.db.prepare('SELECT * FROM lane WHERE id = ?').get(lid);
+    if (!row) notFound(`No lane '${lid}'.`);
+    if (this.isDefaultLane(row.project_id, lid)) invalid('Default lanes cannot be renamed.');
+    // Status is immutable; only the display name changes.
+    const name = requiredText(patch.name, 'Lane name');
+    this.db.prepare('UPDATE lane SET name = ? WHERE id = ?').run(name, lid);
+    this.bump();
+    return this.db.prepare('SELECT * FROM lane WHERE id = ?').get(lid);
+  }
+
+  deleteLane(lid) {
+    const row = this.db.prepare('SELECT * FROM lane WHERE id = ?').get(lid);
+    if (!row) notFound(`No lane '${lid}'.`);
+    if (this.isDefaultLane(row.project_id, lid)) invalid('Default lanes cannot be deleted.');
+    // Legacy/hidden Done lanes stay for compat/export.
+    if (row.status === 'done') invalid('Done lanes cannot be deleted.');
+    // Same fallback order as restoreTask: backlog lane, oldest To Do, then the
+    // first visible (non-Done) lane.
+    const fallback = this.db.prepare(
+      `SELECT * FROM lane WHERE project_id = ? AND status != 'done' AND id != ? ORDER BY
+         CASE status WHEN 'backlog' THEN 0 WHEN 'todo' THEN 1 ELSE 2 END, sort_order LIMIT 1`
+    ).get(row.project_id, lid);
+    if (!fallback) invalid('Cannot delete the last lane.');
+    const tasks = this.db.prepare('SELECT * FROM task WHERE lane_id = ? ORDER BY sort_order').all(lid);
+    let order = this.db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM task WHERE lane_id = ?')
+      .get(fallback.id).m;
+    const move = this.db.prepare(
+      'UPDATE task SET lane_id = ?, status = ?, sort_order = ? WHERE id = ?');
+    for (const task of tasks) {
+      order += 1;
+      move.run(fallback.id, fallback.status, order, task.id);
+      this.record(task.id, 'status', row.name, fallback.name);
+    }
+    this.db.prepare('DELETE FROM lane WHERE id = ?').run(lid);
+    this.bump();
+    return { ok: true, moved: tasks.length };
   }
 
   updateProject(pid, patch) {
@@ -634,13 +707,17 @@ class Store {
     const max = this.db.prepare('SELECT COALESCE(MAX(sort_order), -1) AS m FROM task WHERE lane_id = ?')
       .get(lane.id).m;
     const taskId = id();
+    const createdAt = now();
+    // CR-1: Done == Archive. Creating directly into a Done lane archives immediately.
+    const isDone = lane.status === 'done';
     this.db.prepare(
       `INSERT INTO task (id, project_id, lane_id, number, title, notes, status, priority, due_date,
-        sort_order, created_at, kind, module_id, assignee_id, start_date)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        sort_order, created_at, completed_at, archived_at, kind, module_id, assignee_id, start_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(taskId, project.id, lane.id, number, clean, String(notes || ''), lane.status,
         priority !== undefined ? parsePriority(priority) : 'none',
-        dueValue, top ? -1 : max + 1, now(),
+        dueValue, top ? -1 : max + 1, createdAt,
+        isDone ? createdAt : null, isDone ? createdAt : null,
         kind !== undefined ? parseKind(kind) : (type !== undefined ? parseKind(type) : 'task'),
         module_id || null, assignee ? assignee.id : null, startValue);
     this.db.prepare('UPDATE project SET next_number = next_number + 1 WHERE id = ?').run(project.id);
@@ -733,11 +810,18 @@ class Store {
       const lane = patch.lane_id !== undefined ? this.lane(project.id, patch.lane_id)
         : this.laneForStatus(project.id, patch.status);
       if (lane.id !== row.lane_id) {
+        const at = now();
         set('lane_id', lane.id);
         set('status', lane.status);
-        if (lane.status === 'done' && row.status !== 'done') set('completed_at', now());
-        if (lane.status !== 'done') set('completed_at', null);
+        // CR-1: Done == Archive. Moving to a Done lane archives immediately.
+        if (lane.status === 'done') {
+          set('completed_at', at);
+          if (!row.archived_at) set('archived_at', at);
+        } else if (!row.archived_at) {
+          set('completed_at', null);
+        }
         this.record(tid, 'status', this.displayStatus(row), lane.name);
+        if (lane.status === 'done' && !row.archived_at) this.record(tid, 'archived', this.displayStatus(row), 'Archived');
       }
     }
     if (patch.priority !== undefined) {
@@ -802,19 +886,27 @@ class Store {
     const lane = this.db.prepare('SELECT * FROM lane WHERE id = ?').get(laneId);
     if (!lane) notFound(`No lane '${laneId}'.`);
     const setOrder = this.db.prepare(
-      'UPDATE task SET sort_order = ?, lane_id = ?, status = ?, completed_at = ? WHERE id = ?');
+      'UPDATE task SET sort_order = ?, lane_id = ?, status = ?, completed_at = ?, archived_at = ? WHERE id = ?');
     taskIds.forEach((taskId, index) => {
       const row = this.db.prepare('SELECT * FROM task WHERE id = ?').get(String(taskId));
       // Ignore unknown ids and tasks from another project rather than crossing project boundaries.
       if (!row || row.project_id !== lane.project_id) return;
       const changedLane = row.lane_id !== lane.id;
       let completedAt = row.completed_at ?? null;
+      let archivedAt = row.archived_at ?? null;
       if (changedLane) {
-        if (lane.status === 'done' && row.status !== 'done') completedAt = now();
-        if (lane.status !== 'done') completedAt = null;
+        // CR-1: Done == Archive. Single timestamp for both fields.
+        const at = now();
+        if (lane.status === 'done') {
+          completedAt = at;
+          archivedAt = archivedAt ?? at;
+        } else if (!archivedAt) {
+          completedAt = null;
+        }
       }
-      setOrder.run(index, lane.id, changedLane ? lane.status : row.status, completedAt, row.id);
+      setOrder.run(index, lane.id, changedLane ? lane.status : row.status, completedAt, archivedAt, row.id);
       if (changedLane) this.record(row.id, 'status', this.displayStatus(row), lane.name);
+      if (changedLane && lane.status === 'done' && !row.archived_at) this.record(row.id, 'archived', this.displayStatus(row), 'Archived');
     });
     this.bump();
     return this.tasks(false).filter(t => t.lane_id === laneId);
@@ -823,7 +915,10 @@ class Store {
   archiveTask(tid) {
     const row = this.taskRow(tid);
     if (!row.archived_at) {
-      this.db.prepare('UPDATE task SET archived_at = ? WHERE id = ?').run(now(), tid);
+      const at = now();
+      const completed = row.completed_at ?? at;
+      this.db.prepare('UPDATE task SET archived_at = ?, completed_at = ? WHERE id = ?').run(at, completed, tid);
+      this.record(tid, 'archived', this.displayStatus(row), 'Archived');
       this.bump();
     }
     return this.taskOut(this.taskRow(tid));
@@ -832,7 +927,34 @@ class Store {
   restoreTask(tid) {
     const row = this.taskRow(tid);
     if (row.archived_at) {
+      // Ensure the original lane still exists and is visible (not Done).
+      // Fallback: todo lane → first non-done lane → first lane.
+      let lane = null;
+      try { lane = this.db.prepare('SELECT * FROM lane WHERE id = ?').get(row.lane_id); } catch { lane = null; }
+      const sameProject = lane && lane.project_id === row.project_id;
+      const laneHidden = lane && lane.status === 'done';
+      if (!sameProject || laneHidden) {
+        const todo = this.db.prepare(
+          `SELECT * FROM lane WHERE project_id = ? AND status = 'todo' ORDER BY sort_order LIMIT 1`
+        ).get(row.project_id);
+        const firstVisible = this.db.prepare(
+          `SELECT * FROM lane WHERE project_id = ? AND status != 'done' ORDER BY sort_order LIMIT 1`
+        ).get(row.project_id);
+        const firstAny = this.db.prepare(
+          `SELECT * FROM lane WHERE project_id = ? ORDER BY sort_order LIMIT 1`
+        ).get(row.project_id);
+        lane = todo || firstVisible || firstAny || lane;
+        if (lane) {
+          this.db.prepare('UPDATE task SET archived_at = NULL, lane_id = ?, status = ? WHERE id = ?')
+            .run(lane.id, lane.status, tid);
+          this.record(tid, 'restored', 'Archived', lane.name);
+          this.bump();
+          return this.taskOut(this.taskRow(tid));
+        }
+      }
       this.db.prepare('UPDATE task SET archived_at = NULL WHERE id = ?').run(tid);
+      const label = lane ? lane.name : 'Board';
+      this.record(tid, 'restored', 'Archived', label);
       this.bump();
     }
     return this.taskOut(this.taskRow(tid));
@@ -969,7 +1091,7 @@ class Store {
     if (!words.length && !hasQualifier) return [];
     if (watchingOnly && !userId) return [];
 
-    const rows = this.db.prepare('SELECT * FROM task WHERE archived_at IS NULL').all();
+    const rows = this.db.prepare("SELECT * FROM task WHERE archived_at IS NULL AND status != 'done'").all();
     const projectMap = new Map(this.db.prepare('SELECT id, name, key FROM project').all().map(p => [p.id, p]));
     const moduleMap = new Map(this.db.prepare('SELECT id, name FROM module').all().map(m => [m.id, m.name]));
     const userMap = new Map(this.db.prepare('SELECT id, username, display_name FROM app_user').all().map(u => [u.id, u]));
@@ -993,7 +1115,7 @@ class Store {
     for (const row of rows) {
       if (assigneeId !== undefined && (row.assignee_id ?? null) !== assigneeId) continue;
       if (watchingOnly && !watched.has(row.id)) continue;
-      if (overdueOnly && !(row.due_date && row.due_date < today && row.status !== 'done')) continue;
+      if (overdueOnly && !(row.due_date && row.due_date < today)) continue;
 
       const project = projectMap.get(row.project_id) || { name: '', key: '' };
       const assignee = row.assignee_id ? userMap.get(row.assignee_id) : null;
@@ -1032,7 +1154,7 @@ class Store {
       }
       if (!all) continue;
       if (words.length && !anyTaskLevel) continue;
-      if (row.status !== 'done') score += 5;
+      score += 5; // Done excluded above; all active tasks rank equally (legacy +5 kept)
       scored.push({ task: row, score, project_key: project.key });
     }
 
@@ -1194,7 +1316,6 @@ class Store {
         this.createLane(pid, 'Backlog', 'backlog');
         this.createLane(pid, 'To Do', 'todo');
         this.createLane(pid, 'In Progress', 'doing');
-        this.createLane(pid, 'Done', 'done');
       }
     }
 
@@ -1245,11 +1366,15 @@ class Store {
 
       const taskId = t.id || id();
       const exists = this.db.prepare('SELECT 1 FROM task WHERE id = ?').get(taskId);
+      // CR-1 soft merge: legacy `done` tasks become archived on import.
+      const importNow = now();
+      const archivedAt = t.archived_at || (status === 'done' ? importNow : null);
+      const completedAt = status === 'done' ? (t.completed_at || importNow) : null;
       const params = [
         t.project_id, laneId, number, requiredText(t.title, 'Title'), t.notes || '', status,
         PRIORITIES.includes(t.priority) ? t.priority : 'none', dueDate, t.sort_order ?? 0,
-        t.created_at || now(), status === 'done' ? (t.completed_at || now()) : null,
-        KINDS.includes(t.kind) ? t.kind : 'task', t.module_id || null, t.archived_at || null,
+        t.created_at || importNow, completedAt,
+        KINDS.includes(t.kind) ? t.kind : 'task', t.module_id || null, archivedAt,
         assigneeId, startDate,
       ];
       if (exists) {

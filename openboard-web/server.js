@@ -317,6 +317,8 @@ async function api(req, res, url) {
         expect(body, ['project_id', 'name']);
         return ok(store.createLane(body.project_id, body.name, body.status || 'todo'));
       }
+      case parts.length === 2 && parts[0] === 'lanes' && method === 'PATCH': return ok(store.updateLane(parts[1], body));
+      case parts.length === 2 && parts[0] === 'lanes' && method === 'DELETE': return ok(store.deleteLane(parts[1]));
       case key === 'POST /labels': {
         expect(body, ['project_id', 'name']);
         return ok(store.createLabel(body));
