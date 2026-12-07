@@ -18,6 +18,12 @@
 
 services:
   plank:
+    # No published host port on the VPS — Cloudflare Tunnel is the only
+    # ingress (it reaches Plank over the shared network). `!reset` clears
+    # the port mapping inherited from the base file; local runs keep it.
+    # To also allow direct IP:port access, replace the line below with:
+    #   ports: ["${PORT:-4173}:4173"]
+    ports: !reset []
     networks:
       - shared
     environment:

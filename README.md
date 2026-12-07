@@ -141,7 +141,7 @@ docker network create network-satriaroy70
 docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
 ```
 
-Then in Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostname: `<plank.yourdomain.com>` → Service `http://plank:4173`. The overlay defaults `COOKIE_SECURE` to `1` (HTTPS via Cloudflare) and the network to `network-satriaroy70`; override with `SHARED_NETWORK=…` if yours differs. See [`docker-compose.vps.yml`](docker-compose.vps.yml).
+Then in Cloudflare Zero Trust → Networks → Tunnels → your tunnel → Public Hostname: `<plank.yourdomain.com>` → Service `http://plank:4173`. The overlay defaults `COOKIE_SECURE` to `1` (HTTPS via Cloudflare) and the network to `network-satriaroy70`; override with `SHARED_NETWORK=…` if yours differs. No host port is published on the VPS — the tunnel is the only ingress (health checks go through the public URL). See [`docker-compose.vps.yml`](docker-compose.vps.yml).
 
 Configuration (`PORT`, `HOST`, `PLANK_STORE`, `PLANK_DATA`, `COOKIE_SECURE`, optional `ADMIN_USERNAME` / `ADMIN_DISPLAY_NAME` / `ADMIN_PASSWORD` seed) is documented in [`.env.example`](.env.example) and [`openboard-web/README.md`](openboard-web/README.md).
 

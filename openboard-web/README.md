@@ -69,7 +69,8 @@ docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
 
 Then add a tunnel hostname → service `http://plank:4173` (Cloudflare Zero Trust →
 Networks → Tunnels). The overlay defaults the network to `network-satriaroy70`
-(`SHARED_NETWORK=…` overrides) and `COOKIE_SECURE` to `1`. See
+(`SHARED_NETWORK=…` overrides) and `COOKIE_SECURE` to `1`, and publishes no host
+port — the tunnel is the only ingress. See
 [`docker-compose.vps.yml`](../docker-compose.vps.yml).
 
 Open **http://localhost:4173**. First visit shows the **setup** form (first account → `admin`).
