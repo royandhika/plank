@@ -93,21 +93,24 @@ JSON export/import, which is compatible with the Mac app.
 
 - **Projects as spaces** with a key (`WEB`), task ids like `WEB-12`, an emoji icon, and a
   color token that tints the window. Project settings are `name, key, icon, color`.
-- **Kanban board**: one Backlog lane plus your own lanes (To Do, In Progress, Done), drag and
-  drop between lanes and within a lane.
+- **Kanban board**: one Backlog lane plus your own lanes (To Do, In Progress), drag and
+  drop between lanes and within a lane. **Done == Archive**: there is no Done lane —
+  drag a card to the 📮 tray on the right (appears while dragging) to submit it as a
+  postcard to Archive, or use Archive in the task panel.
 - **Work items** with four types, five priorities, colored labels, modules, **assignee**,
   **start / due dates**, and Markdown notes (headings, lists, `- [ ]` checklists, quotes, code,
   bold, italic, links).
 - **Task panel** with **Details / Comments / History** tabs. Comments are flat, Markdown,
   editable by the author within 15 minutes, deletable by the author or an admin. Changes are
-  recorded in history, one folded entry per title/notes edit within a minute.
+  recorded in history, one folded entry per title/notes edit within a minute. Archive/Restore
+  are recorded in history.
 - **Watchers**: create, assign and comment auto-watch; toggle with the eye button. Powers
-  `is:watching`, the Home "Watching" section and the card eye count (no email/push in v1).
-- **Home** across every project: `Assigned to me`, `Watching`, then overdue / due this week /
-  in progress. **Timeline** cross-project Gantt: 2/4/6/8-week window, `Group: Project/Person`,
+  `is:watching` and the card eye count (no email/push in v1).
+- **My Board** (Home) across every project: unified kanban (Backlog/To Do/Doing) showing
+  only tasks assigned to you, with Project + Overdue filters. **Timeline** cross-project Gantt: 2/4/6/8-week window, `Group: Project/Person`,
   `Person: Everyone/Me/Unassigned/<user>` to look at another user's timeline, `Project` filter,
-  `Hide done` / `Overdue`, scheduled bars + unscheduled tray. **Overview** adds a per-assignee breakdown. **List**, **Modules**, **Labels**,
-  **Archive** with restore.
+  `Overdue`, scheduled bars (drag to move, drag edges to resize dates) + unscheduled tray. **Overview** counts archived as done + per-assignee breakdown. **List**, **Modules**, **Labels**,
+  **Archive** (global table mirroring List: Project + Archived + Restore/Delete, with filters).
 - **⌘K search** across all projects. Every word must match somewhere; ranked like the original.
   Qualifiers: `assignee:me`, `assignee:<username>`, `is:watching`, `is:overdue`.
 - **Live for many tabs** via a `rev` poll every 3s (refetches state on change without yanking
