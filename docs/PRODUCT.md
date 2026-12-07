@@ -93,19 +93,19 @@ The admin-only **Users** entry appears in the sidebar only when the signed-in us
 
 ### Board — kanban
 
-![Board with five lanes, cards, assignee circles, dates, and watcher counts](screens/03-board.png)
+![Board with four lanes, cards, assignee circles, dates, and watcher counts](screens/03-board.png)
 
-**What you see.** The project workspace with a left sidebar of projects, a top navigation row — **Overview · Board · List · Modules · Labels** — and the filter row **Assignee / 👁 Watching / ⏱ Overdue**. The board shows five lanes: **Backlog, To Do, In Progress, Review, Done**, each with a task count and an **＋ Add item** control.
+**What you see.** The project workspace with a left sidebar of projects, a top navigation row — **Overview · Board · List · Modules · Labels** — and the filter row **Assignee / 👁 Watching / ⏱ Overdue**. The board shows four lanes: **Backlog (6), To Do (5), In Progress (2), Review (2)** — 15 active cards in the OB project (7 done tasks are archived, not shown; the legacy Done lane is hidden but kept in DB for compat).
 
 Cards show a type icon, task ID and priority bars, title, colored label and module chips. On task **OB-12 “Smooth drop animation on the board”** you can see:
 
-- **Assignee circle** `BO` (initials from the display name; hover target carries `display_name (@username)`).
-- **Start–due line** `2026-11-28 – 2026-12-02`, styled as overdue because the due date has passed and the task is not done.
+- **Assignee circle** `BO` (initials from the display name; hover carries `display_name (@username)`).
+- **Start–due line** `2026-11-28 – 2026-12-02`, styled as overdue because the due date has passed and the task is not archived.
 - **Watcher eye count** `👁 2`.
 
-**What to notice.** Cards without an assignee show a grey `–`. A card with only one of start/due still shows the available date. Archived tasks do not appear on the board.
+**What to notice.** Cards without an assignee show a grey `–`. A card with only one of start/due still shows the available date. Archived tasks do not appear on the board. **Done == Archive:** there is no Done lane — dragging a card to the 📮 tray on the right edge archives it with a postcard flight to the Archive tab (see `screens/17-drag-done.png`). Creating or moving a task into a legacy Done lane (API compat only) auto-archives it. Custom lanes beyond the three defaults (Backlog, oldest To Do, oldest In Progress) show gear/trash controls to rename/delete; deleting moves its tasks to Backlog. Default lanes are protected.
 
-**How to use it.** Drag cards between lanes or within a lane to reorder; the drop is persisted through the reorder API (see `screens/17-drag-done.png` for the drop state). Click a card to open the three-tab inspector (overlay panel — it never squeezes the board; clicking outside closes it). Use **＋ Add item** in a lane, or `⌘N` / `Ctrl+N` (`Ctrl+/` / `Alt+N` also work where `Ctrl+N` is browser-reserved), to open the full **New work item** dialog (title, lane, type, priority, assignee, start/due, module, labels, notes). Use the top tabs to switch to List, Modules, Labels, or Overview.
+**How to use it.** Drag cards between lanes or within a lane to reorder; the drop is persisted through the reorder API. Click a card to open the three-tab inspector (overlay panel — it never squeezes the board; clicking outside closes it). Use **＋ Add item** in a lane, or `⌘N` / `Ctrl+N` (`Ctrl+/` / `Alt+N` also work where `Ctrl+N` is browser-reserved), to open the full **New work item** dialog (title, lane, type, priority, assignee, start/due, module, labels, notes). Use the top tabs to switch to List, Modules, Labels, or Overview.
 
 ---
 
@@ -125,9 +125,9 @@ Cards show a type icon, task ID and priority bars, title, colored label and modu
 
 ![Task table with ID, title, owner, lane, type, priority, start, due, labels](screens/05-list.png)
 
-**What you see.** A table of the project's tasks with columns **ID, Title, Owner, Lane, Type, Priority, Start, Due, Labels**. Owner is shown as the same initials circle used on cards; dates are split into Start and Due columns; labels render as colored chips.
+**What you see.** A table of the project's 15 active tasks with columns **ID, Title, Owner, Lane, Type, Priority, Start, Due, Labels**. Owner is shown as the same initials circle used on cards; dates are split into Start and Due columns; labels render as colored chips. Shared `taskTableNode` keeps List and Archive widths consistent (Archive drops Priority/Labels to fit, adds Archived + Actions).
 
-**What to notice.** The List view uses the same filter row as the board. OB-12 is present with Bob's `BO` owner badge and `2026-11-28` / `2026-12-02` dates. Rows are a compact alternative to the kanban for scanning.
+**What to notice.** The List view uses the same filter row as the board. OB-12 is present with Bob's `BO` owner badge and `2026-11-28` / `2026-12-02` dates. Rows are a compact alternative to the kanban for scanning. Archived (16 done tasks) are excluded.
 
 **How to use it.** Click the **List** tab. Use **Assignee**, **Watching**, and **Overdue** filters to narrow the table. Click a row/task to open the inspector.
 
@@ -185,23 +185,20 @@ Cards show a type icon, task ID and priority bars, title, colored label and modu
 
 ---
 
-### Home — Assigned to me / Watching
+### My Board — assigned to me (replaces Home Sections)
 
-![Home for Bob with Assigned to me, Watching, Overdue, Due this week, In progress](screens/09-home.png)
+![My Board for Bob with Backlog / To Do / In Progress columns](screens/09-home.png)
 
-**What you see.** A cross-project **Home** view for Bob:
+**What you see.** A cross-project **My Board** view for Bob (sidebar → **My Board**, `⌘0`): a unified kanban with three status columns — **Backlog (2), To Do (1), In Progress (1)** — showing only tasks assigned to Bob:
 
-- **Assigned to me · 4** — OB-12, OB-5, OB-11, HOME-1.
-- **Watching · 4** — same four (assign + comment auto-watch).
-- **Overdue · 21** across projects, with `…and 13 more`.
-- **Due this week · 7** across projects.
-- **In progress · 10** across projects, with `…and 2 more`.
+- OB-5, HOME-1 in Backlog; OB-11 in To Do; OB-12 in In Progress.
+- Toolbar: **Project** (`All projects / <project>`), **Overdue** toggle, and `4 items` count. No Sections tabs, no Hide-done (Done == Archive, archived hidden).
 
-Rows show the task ID, title, project name, and assignee initials where relevant.
+Each card carries a project line (dot + `🔨 OpenBoard App`) so the project is visible without switching context. Drag between columns moves the task in its own project lane (reorder is project-aware so teammates' ordering is never wiped).
 
-**What to notice.** Home aggregates every project, not just the current one. “Assigned to me” and “Watching” sit above the global health groups. Watching reflects the watcher table, including auto-watches from creating, being assigned, or commenting.
+**What to notice.** My Board aggregates every project but filters to `assignee_id == me` and `!archived_at && status != done`. Watching is a card eye / inspector toggle, not a separate section. Prefs persist per browser in `localStorage plank-home-board` (`projectFilter, overdueOnly`; legacy `mode/hideDone` ignored).
 
-**How to use it.** Click **Home** in the sidebar or press `⌘0` / `Ctrl+0`. Click a task row to open its inspector. Use **Watching** on cards or in the inspector to control what appears in that section.
+**How to use it.** Click **My Board** in the sidebar or press `⌘0` / `Ctrl+0`. Use **Project** to focus one project, **Overdue** to narrow to past-due. Click a card to open its inspector. Assign work to yourself (Details → Assignee) to make it appear here.
 
 ---
 
@@ -211,16 +208,16 @@ Rows show the task ID, title, project name, and assignee initials where relevant
 
 **What you see.** A cross-project **Timeline** view (sidebar → **Timeline**), Gantt-style:
 
-- Toolbar: `‹ Today ›`, **Range** (`2 / 4 / 6 / 8 weeks`), **Group** (`Project / Person`), **Person** (`Everyone / Me / Unassigned / <user>`), **Project** (`All projects / <project>`), plus **Hide done** and **Overdue** toggles.
-- Range label: `2026-11-29 → 2026-12-26 · 15 scheduled · 24 unscheduled` — tasks with a start and/or due date that overlap the window, vs tasks with neither date.
-- Header: day columns (`SU 29, MO 30, TU 1 Dec, WE 2 …`), weekends shaded, today (`SU 6`) highlighted with a vertical accent line.
-- Groups: `OpenBoard App`, `Personal Website`, `Home Renovation` (5 groups total in the capture: OB, WEB, HOME, JP, BLOG), each with project icon, color dot, and task count.
-- Bars: span `start_date || due_date → due_date || start_date` (single-day = pill). Color = project color. `done` is faded + strikethrough, `overdue` gets a red ring, bars cut at the window edge get square caps. Labels show assignee circle (`AD`, `BO`, `–`), ID (`OB-2`, `WEB-1`, `HOME-1`), and truncated title.
-- Bottom tray: **Unscheduled · 24 (no start / due date)** — e.g. `OB-17 Backlog page`, `WEB-10 Contact page copy`, `HOME-10 Measure the kitchen` — click to open and set dates in Details.
+- Toolbar: `‹ Today ›`, **Range** (`2 / 4 / 6 / 8 weeks`), **Group** (`Project / Person`), **Person** (`Everyone / Me / Unassigned / <user>`), **Project** (`All projects / <project>`), plus **Overdue** toggle. No Hide-done toggle — Done == Archive, archived and legacy done are always hidden.
+- Range label: `2026-11-30 → 2026-12-27 · 15 scheduled · 9 unscheduled` — tasks with a start and/or due date that overlap the window, vs active tasks with neither date (16 dated tasks outside the window are dropped from both counts).
+- Header: day columns, weekends shaded, today highlighted with a vertical accent line.
+- Groups: `OpenBoard App (7)`, `Personal Website (3)`, `Home Renovation (2)`, `Learning Japanese (2)`, `Old Blog (1)` — 5 groups total, each with project icon, color dot, and task count.
+- Bars: span `start_date || due_date → due_date || start_date` (single-day = pill). Color = project color. `overdue` gets a red ring, bars cut at the window edge get square caps. Labels show assignee circle (`AD`, `BO`, `–`), ID (`OB-2`, `WEB-1`, `HOME-1`), and truncated title. **Drag a bar to move it, drag its left/right edges to resize dates** — snap-to-day, `PATCH /tasks/:id` on drop, toast confirms.
+- Bottom tray: **Unscheduled · 9 (no start / due date)** — click to open and set dates in Details.
 
-**What to notice.** Timeline is global: it reads all non-archived tasks, not just the current project. The **Person** filter is the “look at another user’s timeline” control — `Everyone` by default, pick `Bob` to see only Bob’s bars across all projects. `Group: Person` stacks people vertically to compare load. Filters combine (`Project + Person + Hide done + Overdue`). Prefs persist per browser in `localStorage plank-timeline` (`days, anchor, groupBy, assignee, projectFilter, hideDone, overdueOnly`; legacy `ob-timeline` migrated); nav (`view=timeline`) persists in `plank-nav` (legacy `ob-nav` migrated). No backend change — it uses `GET /api/state` fields only.
+**What to notice.** Timeline is global: it reads all non-archived, non-done tasks, not just the current project. The **Person** filter is the “look at another user’s timeline” control — `Everyone` by default, pick `Bob` to see only Bob’s bars across all projects. `Group: Person` stacks people vertically to compare load. Filters combine (`Project + Person + Overdue`). Prefs persist per browser in `localStorage plank-timeline` (`days, anchor, groupBy, assignee, projectFilter, overdueOnly`; legacy `hideDone` ignored, legacy `ob-timeline` migrated); nav (`view=timeline`) persists in `plank-nav`. No backend change for rendering — it uses `GET /api/state` fields only; drag writes through `PATCH`.
 
-**How to use it.** Click **Timeline** in the sidebar. Use `Range` and `‹ ›` to move the window, `Today` to recenter (today at ~25% from left). Pick **Person** to focus on one teammate, **Group** to regroup, click any row/bar to open the inspector (scroll position is preserved across the 3s `rev` refresh). Set dates in Details to move tasks from Unscheduled onto the bars.
+**How to use it.** Click **Timeline** in the sidebar. Use `Range` and `‹ ›` to move the window, `Today` to recenter (today at ~25% from left). Pick **Person** to focus on one teammate, **Group** to regroup, drag bars/edges to reschedule (or click any row/bar to open the inspector — scroll position is preserved across the 3s `rev` refresh). Set dates in Details to move tasks from Unscheduled onto the bars.
 
 ---
 
@@ -237,9 +234,9 @@ Rows show the task ID, title, project name, and assignee initials where relevant
 | `assignee:me` | Tasks assigned to the signed-in user |
 | `assignee:<username>` | Tasks assigned to that user; unknown usernames yield empty results, not an error |
 | `is:watching` | Tasks the signed-in user watches |
-| `is:overdue` | Tasks with `due_date < today` and status not done |
+| `is:overdue` | Tasks with `due_date < today` (archived and legacy done are always excluded) |
 
-Remaining words use AND semantics: every word must match somewhere, and at least one word must match the task itself. Results are ranked (exact ID, ID prefix, title prefixes/contains, label, module, assignee, notes, comment, project), with open tasks ranked above done tasks.
+Remaining words use AND semantics: every word must match somewhere, and at least one word must match the task itself. Results are ranked (exact ID, ID prefix, title prefixes/contains, label, module, assignee, notes, comment, project), with open tasks ranked above done tasks. Search excludes archived and legacy done.
 
 **How to use it.** Press `⌘K` / `Ctrl+K`, type a query or qualifier, and use **↑ / ↓** plus **Enter** to open a result. `Esc` closes the palette. Example: `is:overdue assignee:bob`, or `is:watching design`.
 
@@ -247,11 +244,11 @@ Remaining words use AND semantics: every word must match somewhere, and at least
 
 ### Filters
 
-![Board filtered to one card with Assignee Bob, Watching, and Overdue active](screens/11-filters.png)
+![Board filtered to two cards with Assignee Bob, Watching, and Overdue active](screens/11-filters.png)
 
-**What you see.** The board narrowed to exactly one card — OB-12 — with **Assignee = Bob**, **👁 Watching** active, and **⏱ Overdue** active. Every other lane is empty but still visible with its **Add item** control. (Bob has 4 assigned/watched tasks in this demo; only OB-12 is also overdue, so the three filters combine to one.)
+**What you see.** The OB board narrowed to two cards — OB-12 (In Progress) and OB-11 (To Do) — with **Assignee = Bob**, **👁 Watching** active, and **⏱ Overdue** active. Every other lane is empty but still visible. (Bob has 3 OB tasks in this demo: OB-12 due `2026-12-02` and OB-11 due `2026-12-06` are both overdue and watched, so they survive; OB-5 due `2026-12-08` is not yet overdue. HOME-1 is Bob's fourth task but lives in another project, so it never appears on the OB board.)
 
-**What to notice.** Filters combine. OB-12 is assigned to Bob, watched by the signed-in admin, and past due, so it survives all three conditions. Filter state is persisted per browser in `localStorage` under `plank-filters` (legacy `ob-filters` migrated).
+**What to notice.** Filters combine. Filter state is persisted per browser in `localStorage` under `plank-filters` (legacy `ob-filters` migrated).
 
 **How to use it.** Use the filter row above the board/list. Choose an assignee from **All / Me / Unassigned / <user>**, then toggle **Watching** and **Overdue**. The same state applies to Board and List. Reset the assignee to **All** and turn the toggles off to clear the view.
 
@@ -261,16 +258,16 @@ Remaining words use AND semantics: every word must match somewhere, and at least
 
 ![Overview with progress, in-progress, overdue, due-this-week, by-assignee, and label progress](screens/12-overview.png)
 
-**What you see.** Project metrics:
+**What you see.** Project metrics (OB project, 22 total = 15 active + 7 archived done):
 
-- **Progress** `7` with “7 of 22 done” and a progress bar.
-- **In progress** `4`.
-- **Overdue** `8` (sample's 7 plus OB-6 patched to a past-due date in this demo).
-- **Due this week** `3` (OB-4, OB-5, OB-11 patched into the window).
-- **By assignee:** Admin `1`, Bob `3`, Unassigned `18`.
+- **Progress** `7` with “7 of 22 done” and a progress bar (archived counts as done).
+- **In progress** `4` (2 in In Progress + 2 in Review, all `status == doing`).
+- **Overdue** `9`.
+- **Due this week** `2` (OB-5 due `2026-12-08`, OB-6 due `2026-12-10`).
+- **By assignee:** Admin `0`, Bob `3`, Unassigned `12` (sums to 15 active).
 - **Labels:** Feature `3/11 done`, Bug `0/1`, Design `1/7`, Rust `2/5`, Docs `1/2`.
 
-**What to notice.** The per-assignee breakdown is team-aware and sums to the board totals. Archived tasks are excluded. Label rows show completed/total rather than only totals.
+**What to notice.** The per-assignee breakdown is team-aware and sums to the active board totals. Archived tasks are excluded from In-progress/Overdue/Due-week but counted as done in Progress and label ratios. Label rows show completed/total rather than only totals.
 
 **How to use it.** Open a project → **Overview**. Use it as the project health snapshot; click through to Board/List for the underlying tasks.
 
@@ -316,13 +313,13 @@ Each row has edit (pencil) and delete (trash) controls, and a **New label** butt
 
 ### Archive
 
-![Archive with one archived task and a Restore button](screens/14-archive.png)
+![Archive table with 16 archived tasks, filters, and Restore/Delete actions](screens/14-archive.png)
 
-**What you see.** The **Archive** view listing **BLOG-1 · Old Blog — “Move posts to the new site”** with a **Restore** button. The archive is otherwise empty.
+**What you see.** The **Archive** view listing all 16 archived tasks (the 16 done tasks from the sample, auto-archived on import under Done == Archive) as a global table mirroring List: **Project / Assignee / Overdue** filters on top, rows with ID, Title, Owner, Lane, Archived date, and **Restore / Delete** actions. E.g. `BLOG-1 · Move posts to the new site` plus 7 OB, 3 WEB, 3 HOME, 2 JP done items.
 
-**What to notice.** Archiving removes a task from the board, list, search, and project progress without deleting its data. The Archive view is where it can be restored. Archived tasks are excluded from active counts.
+**What to notice.** Archiving removes a task from the board, list, search, My Board, Timeline, and project health without deleting its data. The Archive table is global (all projects) with the same shared `taskTableNode` as List — Archive drops Priority/Labels columns to fit horizontally and adds Archived + Actions. Archived tasks are excluded from active counts but counted as done in Overview progress. Filter state persists in `localStorage plank-archive-filters` (`project, assignee, overdue`).
 
-**How to use it.** Click **Archive** in the sidebar. Click **Restore** to return the task to its project and lane. To remove a task permanently, use the inspector's **Delete** action rather than archiving.
+**How to use it.** Click **Archive** in the sidebar. Filter by Project/Assignee/Overdue. Click a row to open it, **Restore** to return it to its project and lane (falls back to To Do / first visible lane if the original lane is gone or is a legacy Done lane), **Delete** for permanent removal. To archive from the board, drag a card to the 📮 tray or use Archive in the task panel.
 
 ---
 
@@ -367,13 +364,13 @@ Each project carries its ID, name, key, icon, color, notes, archive/sort fields,
 
 ### Drag state + shortcuts dialog
 
-![Board mid-drag with drop target highlighted](screens/17-drag-done.png)
+![Board mid-drag with archive tray revealed](screens/17-drag-done.png)
 
 ![Keyboard shortcuts dialog](screens/18-shortcuts.png)
 
-**What you see.** `17-drag-done.png` captures the board during/after a lane drag (drop target + order persisted via `POST /reorder`); `18-shortcuts.png` captures the `?` shortcuts dialog (same table as §4).
+**What you see.** `17-drag-done.png` captures a card mid-drag with the 📮 **Drop to archive** tray revealed on the right edge (HTML5 drag; dropping archives with a postcard flight to the Archive tab via `POST /tasks/:id/archive`); lane drops persist order via `POST /reorder`. `18-shortcuts.png` captures the `?` shortcuts dialog (same table as §4).
 
-**How to use it.** Drag as described in Board; press `?` in the header (or see §4) for the shortcut list. Both retaken 2026-12-06 (drag mid-air + shortcuts dialog).
+**How to use it.** Drag as described in Board; drop on the tray to archive, drop on a lane to move/reorder. Press `?` in the header (or see §4) for the shortcut list. Both retaken 2026-12-07 (tray mid-air + shortcuts dialog).
 
 ---
 
@@ -385,13 +382,12 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 |---|---|---|
 | `⌘K` / `Ctrl+K` | Open the search palette | Anywhere in the app |
 | `⌘N` / `Ctrl+N` / `Ctrl+/` / `Alt+N` | New work item (`Ctrl+N` is browser-reserved, so `Ctrl+/` and `Alt+N` are fallbacks) | Anywhere in the app |
-| `⌘0` / `Ctrl+0` | Go to Home | Anywhere in the app |
+| `⌘0` / `Ctrl+0` | Go to Home (= My Board view) | Anywhere in the app |
 | `⌘S` / `Ctrl+S` | Toggle the sidebar | Anywhere in the app |
-| `Esc` | Close search, then modal, then task panel (first matching layer) | Global |
-| `↑` / `↓` | Move through search results | Search palette open |
-| `Enter` | Open the selected search result | Search palette open |
+| `Esc` | Close the dialog or task panel | Global (closes search, then modal, then panel) |
+| `↑` / `↓` then `Enter` | Move through and open search results | Search palette open |
 | `⌘Enter` / `Ctrl+Enter` | Post a comment | Comments composer |
-| `Enter` | Commit inline title edit / submit small forms | Title field, create-project and create-item forms |
+| `Enter` | Save the task title (also submits small forms) | Title field, create-project and create-item forms |
 
 **On-screen help.** The `?` button in the header opens the same shortcut reference as a dialog (`screens/18-shortcuts.png`), so the list is discoverable without this document. If no project is selected, New-item shows a toast prompting to select one first.
 
@@ -411,7 +407,7 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 - **Location:** `data/plank.sqlite` for bare-metal runs, or `/data/plank.sqlite` in the Compose volume (`plank-data`). Override with `PLANK_STORE`; set the directory with `PLANK_DATA`. Legacy `OPENBOARD_STORE`/`OPENBOARD_DATA` and `data/openboard.sqlite` (auto-migrated when `plank.sqlite` is absent) are still accepted.
 - **Scope:** one file holds projects, lanes, labels, modules, tasks, task history, users, sessions, comments, and watchers.
 - **Sizing:** intended for fewer than ~20 users and ~10k tasks. Move to Postgres beyond ~25 concurrent writers.
-- **Fresh boot:** an empty DB gets a `My First Project` (Backlog/To Do/In Progress/Done) so the UI is never an empty screen.
+- **Fresh boot:** an empty DB gets a `My First Project` (Backlog/To Do/In Progress, 3 lanes) so the UI is never an empty screen.
 
 ### Backups
 
@@ -432,7 +428,7 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 
 ### Settings and privacy
 
-- Appearance and filter settings are **browser-local only**: `plank-dark` (`system` / `1` / `0`), `plank-accent`, `plank-filters`, `plank-timeline`, and `plank-nav` in `localStorage` (legacy `ob-*` keys migrated automatically). They are not stored on the server, not included in exports, and do not follow a user to another browser.
+- Appearance and filter settings are **browser-local only**: `plank-dark` (`system` / `1` / `0`), `plank-accent`, `plank-filters`, `plank-timeline` (`days, anchor, groupBy, assignee, projectFilter, overdueOnly`), `plank-home-board` (`projectFilter, overdueOnly`), `plank-archive-filters` (`project, assignee, overdue`), and `plank-nav` (`view, projectId`) in `localStorage` (legacy `ob-*` keys migrated automatically). They are not stored on the server, not included in exports, and do not follow a user to another browser.
 - Passwords are hashed with scrypt; only hashes and salts are stored server-side.
 - Sessions are server-side, revocable rows referenced by an `HttpOnly` cookie.
 - Login attempts are rate-limited in memory to 10 per minute per IP (no proxy handling in v1).
@@ -442,11 +438,13 @@ All shortcuts use `⌘` on macOS and `Ctrl` on Windows/Linux. Values below were 
 
 ## 6. QA status
 
-### Current result (2026-12-06, screenshots retaken ~14:15 UTC)
+### Current result (2026-12-07, screenshots retaken ~21:35 UTC)
 
 `bash openboard-web/test.sh` → **`ALL PASS`** (throwaway `/tmp` stores, 2-user flow: register-admin → add-user → assign/start → validation → comments/edit-window → watch → `assignee:me`/`is:watching` search → export v9 → replace-import keeps users).
 
-Screenshots in `docs/screens/` were retaken 2026-12-06 at 1440×900 against a deterministic demo DB: `openboard/samples/sample-data.json` (5 projects / 56 tasks) + admin/bob, OB-12 assigned to Bob with start `2026-11-28`/due `2026-12-02` and 2 comments (admin + Bob, 2 watchers), BLOG-1 archived, plus 12 Timeline patches (start/due Dec 2026, mixed assignees: OB-4/5/6/11/15, WEB-1/2, HOME-1/2, JP-1/2, BLOG-2).
+`bash openboard-web/cr-e2e.sh` → **`ALL CR E2E PASS`** (change-request harness: no-Done-lane on new projects, archive sets `completed_at` + history, restore fallback avoids Done, create/move-to-Done auto-archives, search excludes archived, timeline move/resize via PATCH with `start>due` 400, frontend/backend dead-code checks).
+
+Screenshots in `docs/screens/` were retaken 2026-12-07 at 1440×900 against a deterministic demo DB: `openboard/samples/sample-data.json` (5 projects / 56 tasks) + admin/bob, OB-12 assigned to Bob with start `2026-11-28`/due `2026-12-02` and 2 comments (admin + Bob, 2 watchers on OB-12, 5 watcher rows total), 16 done tasks auto-archived on import (Done == Archive), plus 12 Timeline patches (start/due Dec 2026: OB-4/5/6/11/15, WEB-1/2, HOME-1/2, JP-1/2, BLOG-2). OB shows 15 active (Backlog 6, To Do 5, In Progress 2, Review 2); Timeline window `2026-11-30 → 2026-12-27` shows 15 scheduled / 9 unscheduled.
 
 Historical UI pass below is retained as evidence. `docs/test-results.json` originally recorded **21 checks: 20 pass, 1 fail** (auth `/api/api/*` double-prefix). That bug is fixed and re-verified — effective **21/21** — and the JSON entry has been updated to `pass: true` with the fix note.
 
@@ -456,23 +454,23 @@ Historical UI pass below is retained as evidence. `docs/test-results.json` origi
 | 2 | Login view (logged out) | Pass | “Sign in” card rendered in a fresh incognito context; no app-shell leak. |
 | 3 | Auth form submit | **Found & fixed** | Originally posted to `/api/api/auth/*` → 401 “Login required.”; fixed in `app.js` and verified with a real headless-Chromium UI login, zero page errors. |
 | 4 | Admin session / shell boot | Pass | API-issued session cookie (`plank_session`) booted the full admin UI: 5 projects, Home, Archive, Users, Import/Export, Search, New item. |
-| 5 | Board / kanban | Pass | 5 lanes and 22 cards in the OB project (retaken 2026-12-06); OB-12 showed assignee circle, dates, chips, and watcher count. |
-| 6 | Appearance: light mode | Pass | Default light rendering recaptured across board, list, inspectors, overview, modules, labels, archive, users (retaken 2026-12-06). |
-| 7 | Appearance: dark mode | Pass | Theme set via `plank-dark`; `body.dark` applied and surfaces recolored (retaken 2026-12-06). |
-| 8 | List view | Pass | All 22 project tasks in the table, including OB-12 with owner badge and both dates. |
+| 5 | Board / kanban | Pass | 4 lanes (Backlog 6, To Do 5, In Progress 2, Review 2) and 15 active cards in OB (7 done archived, Done lane hidden); OB-12 showed assignee circle, dates, chips, watcher count; custom Review lane shows edit/delete, defaults protected (retaken 2026-12-07). |
+| 6 | Appearance: light mode | Pass | Default light rendering recaptured across board, list, inspectors, overview, modules, labels, archive, users (retaken 2026-12-07). |
+| 7 | Appearance: dark mode | Pass | Theme set via `plank-dark`; `body.dark` applied and surfaces recolored (retaken 2026-12-07). |
+| 8 | List view | Pass | 15 active project tasks in the shared table, including OB-12 with owner badge and both dates (retaken 2026-12-07). |
 | 9 | Inspector · Details | Pass | Editable title and metadata, assignee Bob, start/due dates, watching, labels, notes, Archive/Delete. |
 | 10 | Inspector · Comments | Pass | Two Markdown comments, author/time, Edit/Delete rules, composer with Post. |
 | 11 | Inspector · History | Pass | Three change entries with timestamps for assignee, start date, and due date. |
-| 12 | Home (Bob) | Pass | Assigned to me 4, Watching 4, Overdue 21, Due this week 7, In progress 10 across projects (retaken 2026-12-06; demo has 4 Bob tasks after Timeline patches). |
-| 13 | Search palette | Pass | `assignee:bob` returned 4 grouped results (OB-12, OB-11, OB-5 + HOME-1), each with Bob badge and lane (retaken 2026-12-06). |
-| 14 | Filter bar | Pass | Assignee Bob + Watching + Overdue narrowed the board to exactly OB-12 (only Bob task also overdue); toggles showed active state (retaken 2026-12-06). |
-| 15 | Project overview | Pass | Progress 7/22, In progress 4, Overdue 8, Due this week 3, by-assignee (Admin 1, Bob 3, Unassigned 18) and label breakdowns (retaken 2026-12-06). |
+| 12 | My Board (Bob) | Pass | My Board kanban (Backlog 2, To Do 1, In Progress 1) with 4 Bob tasks (OB-12, OB-5, OB-11, HOME-1), Project + Overdue toolbar, no Sections tabs (retaken 2026-12-07). |
+| 13 | Search palette | Pass | `assignee:bob` returned 4 grouped results (OB-12, OB-11, OB-5 + HOME-1), each with Bob badge and lane (retaken 2026-12-07). |
+| 14 | Filter bar | Pass | Assignee Bob + Watching + Overdue narrowed the OB board to OB-12 + OB-11 (both Bob, watched, overdue; OB-5 not yet overdue; HOME-1 is another project); toggles showed active state (retaken 2026-12-07). |
+| 15 | Project overview | Pass | Progress 7/22, In progress 4, Overdue 9, Due this week 2 (OB-5, OB-6), by-assignee (Admin 0, Bob 3, Unassigned 12) and label breakdowns (retaken 2026-12-07). |
 | 16 | Modules view | Pass | 3 module cards with descriptions, progress bars, and click-to-filter hint. |
 | 17 | Labels view | Pass | 5 labels with color dots, counts, rename/color/delete controls, New label. |
-| 18 | Archive view | Pass | Archived BLOG-1 listed with project label and working Restore button. |
-| 19 | Users admin panel | Pass | Admin and bob listed; Add-a-user form, Save name, Disable, Reset password. |
-| 20 | Export / import | Pass | Real download of v9 JSON (`format: "plank"`, 5 projects, 56 tasks, 2 comments; retaken 2026-12-06 as a viewer excerpt); replace import via API kept existing users. |
-| 21 | Console errors | Pass | No page errors or JS exceptions; only expected 401s and an aborted export GET (see below). Screenshots retaken 2026-12-06 with zero page errors. |
+| 18 | Archive view | Pass | 16 archived (done auto-archived) in the global table with Project/Assignee/Overdue filters, Restore/Delete actions; BLOG-1 among them (retaken 2026-12-07). |
+| 19 | Users admin panel | Pass | Admin and bob listed; Add-a-user form, Save name, Disable, Reset password (retaken 2026-12-07). |
+| 20 | Export / import | Pass | Real download of v9 JSON (`format: "plank"`, 5 projects, 56 tasks, 2 comments; retaken 2026-12-07 as a viewer excerpt); replace import via API kept existing users. |
+| 21 | Console errors | Pass | No page errors or JS exceptions; only expected 401s and an aborted export GET (see below). Screenshots retaken 2026-12-07 with zero page errors. |
 
 ### The auth bug: found during testing, then fixed
 
@@ -492,12 +490,19 @@ postJson(setup ? '/auth/register' : '/auth/login', body)
 
 ### Changes since that QA pass (already in this build)
 
+- **Done == Archive (CR-1):** no Done lane on new projects; legacy Done lanes hidden; create/move-to-Done auto-archives with `completed_at` + `archived` history; restore falls back to To Do / first visible lane; search excludes archived + done; Overview counts archived as done; `migrateDoneToArchive` on boot; import upgrades `done → archived`.
+- **My Board only (CR-3):** Home Sections removed; sidebar **Home → My Board** with 3 unified columns (Backlog/To Do/In Progress), Project + Overdue toolbar, drag-drop project-aware; `plank-home-board` keeps only `projectFilter/overdueOnly`; `plank-nav` maps legacy `myboard → home`.
+- **Archive tray + postcard (CR-1):** right-edge 📮 tray revealed only while dragging; drop archives with postcard flight to the Archive tab; tray bump confirmation + toast.
+- **Global Archive table (CR-4):** mirrors List via shared `taskTableNode`; Project/Assignee/Overdue filters (`plank-archive-filters`); Restore/Delete actions; Archive drops Priority/Labels columns, adds Archived date.
+- **Custom lanes:** `PATCH /lanes/:id` rename + `DELETE /lanes/:id` (moves tasks to Backlog); defaults (Backlog, oldest To Do, oldest In Progress) + legacy Done protected; board shows gear/trash only on custom lanes.
+- **Timeline drag (CR-2):** bars draggable to move, edges to resize start/due with snap-to-day + `PATCH` on drop; scroll preserved across `rev` polls; no Hide-done toggle.
+- **Tables/topbar/labels:** List/Archive `td` + inner flex, wider Owner/ID, mono dates in body cells; topbar centers Search + New item; Doing label unified to In Progress.
 - **Plank rename:** cookie `plank_session`, env `PLANK_STORE`/`PLANK_DATA`, DB `plank.sqlite`, backups/exports `plank-*`, export `format: "plank"`, localStorage `plank-*`, Compose service/image/volume `plank`/`plank-data`. Legacy values still read/migrated.
 - **Admin seed:** `ADMIN_USERNAME`/`ADMIN_DISPLAY_NAME`/`ADMIN_PASSWORD` creates the first admin on an empty DB (`.env` supported); otherwise the setup view does.
 - **New-task dialog:** full form (lane/type/priority/assignee/start/due/module/labels/notes) instead of title-only.
-- **Shortcuts:** `Ctrl+/` + `Alt+N` fallbacks, `?` dialog (`screens/18-shortcuts.png`), sidebar collapse.
-- **Palettes:** 15 accent/project tokens (hue-sorted) + 36-hex label rainbow; `--ctx` context accent; overlay task panel.
-- `bash test.sh` re-run after all of the above → `ALL PASS`.
+- **Shortcuts:** `Ctrl+/` + `Alt+N` fallbacks, `?` dialog (`screens/18-shortcuts.png`), sidebar collapse (`⌘S`/`Ctrl+S`).
+- **Palettes:** 15 accent/project tokens (hue-sorted) + 36-hex label rainbow; `--ctx` context accent; overlay task panel; BETA corner tape.
+- `bash test.sh` + `bash cr-e2e.sh` re-run after all of the above → `ALL PASS` / `ALL CR E2E PASS`.
 
 ### Console-error notes
 
@@ -505,23 +510,23 @@ postJson(setup ? '/auth/register' : '/auth/login', body)
 - `GET /api/export` showing `net::ERR_ABORTED` is **expected** when the click starts an attachment download; the navigation is intentionally aborted by the browser.
 - No unexpected console errors were observed in the logged-in board, list, panel, search, filter, overview, modules, labels, archive, timeline, or users flows.
 
-### Post-QA addition: Timeline (cross-project Gantt) — retaken 2026-12-06
+### Post-QA addition: Timeline (cross-project Gantt) — retaken 2026-12-07
 
 Retaken with the demo DB above (12 Timeline patches). Current capture:
 
-- `GET /api/state` returns `start_date/due_date/assignee_id` for bars; `node --check` clean; `bash test.sh` still `ALL PASS` (no backend change).
-- Screenshot `screens/19-timeline.png` (1440×900, retaken 2026-12-06): 5 groups, 15 scheduled in `2026-11-29 → 2026-12-26`, 24 unscheduled, toolbar + today line + weekend shading + unscheduled tray all render, zero page errors.
+- `GET /api/state` returns `start_date/due_date/assignee_id` for bars; `node --check` clean; `bash test.sh` + `bash cr-e2e.sh` still `ALL PASS` (drag writes through `PATCH /tasks/:id`, validated `start>due` 400).
+- Screenshot `screens/19-timeline.png` (1440×900, retaken 2026-12-07): 5 groups (OB 7, WEB 3, HOME 2, JP 2, BLOG 1), 15 scheduled in `2026-11-30 → 2026-12-27`, 9 unscheduled, toolbar + today line + weekend shading + unscheduled tray + drag handles all render, zero page errors.
 
 ### Known limitations
 
 - **Single Node process.** No multi-process or multi-instance mode. `rev` is in memory and resets to `0` on restart.
 - **SQLite only.** One file with WAL. Postgres is deferred for larger concurrency.
 - **No API tokens or CLI.** Authentication is cookie sessions only.
-- **No notifications.** Watchers are stored and power `is:watching`, Home “Watching”, and the card eye count; there is no email or push delivery.
+- **No notifications.** Watchers are stored and power `is:watching`, card eye counts, and assignee auto-watch; there is no email or push delivery.
 - **No per-project permissions or sharing.** One workspace, one member role plus the bootstrap admin.
 - **No realtime sockets.** Sync is the 3-second revision poll.
 - **No SSO/OAuth, no mobile apps, no user deletion** (disable instead).
-- **Browser-local settings.** Theme, accent, filters, timeline prefs, and nav (`plank-*`, legacy `ob-*` migrated) are not server-synced and are not part of exports/backups.
+- **Browser-local settings.** Theme, accent, filters, timeline prefs, home-board prefs, archive filters, and nav (`plank-*`, legacy `ob-*` migrated) are not server-synced and are not part of exports/backups.
 
 ---
 
@@ -536,7 +541,7 @@ The following are explicitly out of scope for v2.1 (SPEC §7–§8, plus the v1 
 - SSO / OAuth.
 - Per-project sharing, invitations, and multiple teams or roles.
 - Estimates, true subtasks (use Markdown `- [ ]` checklists), attachments (paste links instead), dependencies, recurrence, and custom fields.
-- Calendar month grid and drag-to-reschedule on Timeline (v1 is read + click; dates edited in Details).
+- Calendar month grid on Timeline (Timeline v1 is drag-to-move/resize + read + click; dates also edited in Details).
 - Realtime sockets.
 - Email or push notifications for watchers.
 - Postgres.

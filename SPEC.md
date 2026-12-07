@@ -199,20 +199,25 @@ CREATE INDEX IF NOT EXISTS idx_task_assignee ON task(assignee_id);
 ## 6. Build & check
 
 - `npm start` → `http://localhost:4173`. Zero deps, Node ≥22.5. Env: `PORT/HOST/PLANK_STORE/PLANK_DATA/COOKIE_SECURE` (legacy `OPENBOARD_*` accepted) + optional `ADMIN_USERNAME/ADMIN_DISPLAY_NAME/ADMIN_PASSWORD` seed (first boot, empty DB only; `.env` supported via zero-dep loader + Compose `env_file`).
-- Seed: Import `../openboard/samples/sample-data.json` (v7) must load (assignee null, no comments).
-- Status (2026-12-06): `bash openboard-web/test.sh` → `ALL PASS` on `/tmp` stores. Fresh boot creates `My First Project` when the DB is empty, so a new server is never an empty screen.
-- Done = register admin → add user → task assign/start → comment/edit-window → watch → qualifiers search → export v9 → replace-import (users kept) works for 2 users + no console errors + light/dark screenshot.
+- Seed: Import `../openboard/samples/sample-data.json` (v7) must load (done tasks auto-archive, assignee null, no comments).
+- Status (2026-12-07): `bash openboard-web/test.sh` → `ALL PASS` + `bash openboard-web/cr-e2e.sh` → `ALL CR E2E PASS` on `/tmp` stores. Fresh boot creates `My First Project` (Backlog/To Do/In Progress, no Done) when the DB is empty, so a new server is never an empty screen.
+- Done = register admin → add user → task assign/start → comment/edit-window → watch → qualifiers search → export v9 → replace-import (users kept) → lane rename/delete → archive-tray drop → timeline drag move/resize works for 2 users + no console errors + light/dark screenshot.
 
 ---
 
 ## 7. Deferred
 
 Per-project gradient editor, Cycles/Pins UI, Liquid Glass, native menus, API tokens/CLI, SSO, per-project sharing, estimates/subtasks/attachments, realtime sockets, email/push for watchers, Postgres.
-Timeline drag-to-reschedule + month grid (Timeline v1 is read + click; dates edited in Details).
+Timeline month grid (Timeline v1 is drag-to-move/resize + read + click; dates also edited in Details).
 
 ## 8. Post-spec additions (implemented, not in v2.1 plan)
 
-- **Timeline** (cross-project Gantt, frontend-only on `GET /api/state`): 2/4/6/8-week window, `Group: Project/Person`, `Person: Everyone/Me/Unassigned/<user>`, `Project` filter, `Hide done`/`Overdue`, scheduled bars (`start||due → due||start`) + unscheduled tray. Prefs `plank-timeline`, nav `plank-nav`.
+- **Timeline** (cross-project Gantt, frontend-only on `GET /api/state`): 2/4/6/8-week window, `Group: Project/Person`, `Person: Everyone/Me/Unassigned/<user>`, `Project` filter, `Overdue` (no Hide-done — Done == Archive), scheduled bars (`start||due → due||start`) + unscheduled tray, drag-to-move + edge-resize with `PATCH` on drop. Prefs `plank-timeline`, nav `plank-nav`.
+- **My Board only** (replaces Home Sections): unified assigned-to-me kanban (Backlog/To Do/In Progress), Project + Overdue toolbar, project-aware drag-drop. Prefs `plank-home-board` (`projectFilter, overdueOnly`).
+- **Done == Archive**: no Done lane on new projects; legacy Done hidden; create/move-to-Done auto-archives (`completed_at` + `archived` history); restore falls back to To Do / first visible lane; search excludes archived + done; Overview counts archived as done.
+- **Archive tray + postcard**: right-edge tray revealed only while dragging; drop archives with postcard flight to Archive tab.
+- **Global Archive table**: mirrors List via shared table; Project/Assignee/Overdue filters (`plank-archive-filters`); Restore/Delete.
+- **Custom lanes**: `PATCH /lanes/:id` rename + `DELETE /lanes/:id` (tasks → Backlog); defaults (Backlog, oldest To Do, oldest In Progress) + Done protected; board gear/trash only on custom lanes.
 - **New-task dialog**: full create form (lane/type/priority/assignee/start/due/module/labels/notes), not just title.
 - **Shortcuts**: `Ctrl+/` + `Alt+N` as `Ctrl+N` fallbacks (browser-reserved), `?` help dialog, sidebar collapse (`⌘S`/`Ctrl+S`).
-- **Shell**: overlay task panel (never squeezes board), `?` shortcuts dialog, `--ctx` context accent, hue-sorted accent/label pickers.
+- **Shell**: overlay task panel (never squeezes board), `?` shortcuts dialog, `--ctx` context accent, hue-sorted accent/label pickers, BETA corner tape, centered Search + New item topbar.

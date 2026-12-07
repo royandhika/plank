@@ -5,10 +5,12 @@
 > `data/backups/plank-*.json`, export `format: "plank"` (accepts `"openboard"`),
 > localStorage `plank-*` (legacy `ob-*` migrated).
 >
-> **Status 2026-12-06: COMPLETE — `bash openboard-web/test.sh` → `ALL PASS`.**
+> **Status 2026-12-07: COMPLETE — `bash openboard-web/test.sh` → `ALL PASS` + `bash openboard-web/cr-e2e.sh` → `ALL CR E2E PASS`.**
 > All epics below are implemented. Post-plan additions (not in the original epics):
-> Timeline Gantt, `ADMIN_*` seed from `.env`, 15-token accent + 36-hex label palettes,
-> full new-task dialog, `Ctrl+/`/`Alt+N` shortcuts, overlay task panel.
+> Timeline Gantt with drag move/resize, `ADMIN_*` seed from `.env`, 15-token accent + 36-hex label palettes,
+> full new-task dialog, `Ctrl+/`/`Alt+N` shortcuts, overlay task panel, Done == Archive (no Done lane,
+> tray + postcard, auto-archive/restore-fallback), My Board only (Sections removed), global Archive table,
+> custom lane rename/delete.
 > See `openboard-web/README.md` (current) and `docs/PRODUCT.md` for the as-built behavior.
 
 > Spec: `SPEC.md` v2.1 team server. Base: `openboard-web/` (Node ≥22.5, `node:sqlite`, zero deps, `server.js` + `store.js` + `public/`).
@@ -124,18 +126,18 @@
 ## Epic 9 — Hardening + QA + docs
 
 - Rate-limit + `no-store` (Epic 2.1) covered; verify 11th login in 60s → 429.
-- `test.sh` green on `/tmp` store for 2 users (full flow in 0.2). Status 2026-12-06: `ALL PASS`.
-- Sample import works; `GET /state` <200ms @1k tasks.
-- Update `openboard-web/README.md` (auth, new API, v9, env `PORT/HOST/PLANK_STORE/PLANK_DATA/COOKIE_SECURE` + `ADMIN_*` seed). README is now current; `docs/PRODUCT.md` + `SPEC.md` synced to the Plank rename.
+- `test.sh` green on `/tmp` store for 2 users (full flow in 0.2). Status 2026-12-07: `ALL PASS` + `cr-e2e.sh` → `ALL CR E2E PASS` (Done == Archive, lane rename/delete, timeline drag).
+- Sample import works (v7 done → archived); `GET /state` <200ms @1k tasks.
+- Update `openboard-web/README.md` (auth, new API incl. lanes, v9, env `PORT/HOST/PLANK_STORE/PLANK_DATA/COOKIE_SECURE` + `ADMIN_*` seed). README is now current; `docs/PRODUCT.md` + `SPEC.md` synced to as-built (screenshots retaken 2026-12-07).
 - Done = all verifies + README + no console errors + light/dark shots.
 
 ---
 
 ## File map
 
-- `store.js` — schema, users/sessions, delta, comments, watchers, search, v9
-- `server.js` — cookies, middleware, admin, protect, comment/watcher endpoints
-- `public/app.js` — `S.me`, login/setup views, 401 handling, assignee/comments/watchers/filters/Home, simplified theme
-- `public/styles.css` — circles, comments, auth, `--proj-color`
+- `store.js` — schema, users/sessions, delta, comments, watchers, search, v9, Done == Archive migration, lane rename/delete
+- `server.js` — cookies, middleware, admin, protect, comment/watcher/lane endpoints
+- `public/app.js` — `S.me`, login/setup views, 401 handling, assignee/comments/watchers/filters, My Board only, Timeline drag, global Archive, custom lanes, tray + postcard
+- `public/styles.css` — circles, comments, auth, `--proj-color`, tray/postcard, tables, BETA tape
 - `data/backups/` — `plank-YYYY-MM-DD.json` daily (gitignored, keep 7; legacy `openboard-*` pruned too)
-- New: `test.sh` (2026-12-06: `ALL PASS`)
+- New: `test.sh` (2026-12-07: `ALL PASS`) + `cr-e2e.sh` (2026-12-07: `ALL CR E2E PASS`)

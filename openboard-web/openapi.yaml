@@ -362,7 +362,7 @@ paths:
                   example: teal
       responses:
         '200':
-          description: Created (with Backlog/To Do/In Progress/Done lanes)
+          description: Created (with Backlog/To Do/In Progress lanes; no Done — Done == Archive)
           content:
             application/json:
               schema:

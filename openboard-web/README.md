@@ -93,10 +93,12 @@ JSON export/import, which is compatible with the Mac app.
 
 - **Projects as spaces** with a key (`WEB`), task ids like `WEB-12`, an emoji icon, and a
   color token that tints the window. Project settings are `name, key, icon, color`.
-- **Kanban board**: one Backlog lane plus your own lanes (To Do, In Progress), drag and
+- **Kanban board**: Backlog plus your own lanes (To Do, In Progress, Review …), drag and
   drop between lanes and within a lane. **Done == Archive**: there is no Done lane —
-  drag a card to the 📮 tray on the right (appears while dragging) to submit it as a
-  postcard to Archive, or use Archive in the task panel.
+  drag a card to the 📮 tray on the right edge (revealed only while dragging) to submit it as a
+  postcard to Archive, or use Archive in the task panel. New projects start with
+  Backlog / To Do / In Progress; custom lanes can be renamed/deleted (defaults protected;
+  delete moves tasks to Backlog). Legacy Done lanes stay in DB for compat but are hidden.
 - **Work items** with four types, five priorities, colored labels, modules, **assignee**,
   **start / due dates**, and Markdown notes (headings, lists, `- [ ]` checklists, quotes, code,
   bold, italic, links).
@@ -106,11 +108,11 @@ JSON export/import, which is compatible with the Mac app.
   are recorded in history.
 - **Watchers**: create, assign and comment auto-watch; toggle with the eye button. Powers
   `is:watching` and the card eye count (no email/push in v1).
-- **My Board** (Home) across every project: unified kanban (Backlog/To Do/Doing) showing
-  only tasks assigned to you, with Project + Overdue filters. **Timeline** cross-project Gantt: 2/4/6/8-week window, `Group: Project/Person`,
+- **My Board** (sidebar, `⌘0`) across every project: unified kanban (Backlog/To Do/In Progress) showing
+  only tasks assigned to you, with Project + Overdue filters and drag-drop (project-aware reorder). **Timeline** cross-project Gantt: 2/4/6/8-week window, `Group: Project/Person`,
   `Person: Everyone/Me/Unassigned/<user>` to look at another user's timeline, `Project` filter,
   `Overdue`, scheduled bars (drag to move, drag edges to resize dates) + unscheduled tray. **Overview** counts archived as done + per-assignee breakdown. **List**, **Modules**, **Labels**,
-  **Archive** (global table mirroring List: Project + Archived + Restore/Delete, with filters).
+  **Archive** (global table mirroring List: Project + Assignee + Overdue filters, Restore/Delete actions).
 - **⌘K search** across all projects. Every word must match somewhere; ranked like the original.
   Qualifiers: `assignee:me`, `assignee:<username>`, `is:watching`, `is:overdue`.
 - **Live for many tabs** via a `rev` poll every 3s (refetches state on change without yanking
@@ -121,8 +123,9 @@ JSON export/import, which is compatible with the Mac app.
 
 Global appearance lives in the **browser's `localStorage`**, not on the server:
 `plank-dark` (`system` | `1` | `0`), `plank-accent`, saved board filters `plank-filters`,
-timeline prefs `plank-timeline` (`days, anchor, groupBy, assignee, projectFilter, hideDone, overdueOnly`),
-and nav `plank-nav` (`view, projectId`).
+timeline prefs `plank-timeline` (`days, anchor, groupBy, assignee, projectFilter, overdueOnly`),
+My Board prefs `plank-home-board` (`projectFilter, overdueOnly`), Archive filters
+`plank-archive-filters` (`project, assignee, overdue`), and nav `plank-nav` (`view, projectId`).
 Each browser/device keeps its own theme. No server settings table. (Legacy `ob-*` keys are
 migrated automatically.)
 
@@ -160,7 +163,9 @@ It covers the baseline (`/api/state`, `/api/rev`, sample import) plus register-f
 login/me, admin adds a user, task assignee + start date, date/assignee validation, comments
 (edit-after-15m rejected), watch toggle, search qualifiers, v9 export with users, and
 replace-import keeping users. `PORT` defaults to `4179` and walks upward if busy. Ends with
-`ALL PASS`.
+`ALL PASS`. `cr-e2e.sh` covers the change-request slice (no Done lane, Done == Archive
+auto-archive/restore-fallback/search-exclusion, lane rename/delete, timeline drag PATCH,
+dead-code guards). Ends with `ALL CR E2E PASS`.
 
 ## Layout
 
@@ -203,9 +208,11 @@ POST   /api/users           {username, display_name, password} -> {user}
 PATCH  /api/users/:id       {display_name?, disabled?, password?} -> {user}
 
 # projects / lanes / labels / modules
-POST   /api/projects        {name, key?, icon?, color?}
+POST   /api/projects        {name, key?, icon?, color?}   # new projects get Backlog/To Do/In Progress (no Done)
 PATCH  /api/projects/:id    {name?, key?, icon?, color?, notes?, archived?}
 POST   /api/lanes           {project_id, name, status}
+PATCH  /api/lanes/:id       {name}  # custom lanes only; defaults + Done protected
+DELETE /api/lanes/:id       # custom lanes only; tasks move to Backlog
 POST   /api/labels          {project_id, name, color?}
 PATCH  /api/labels/:id      · DELETE /api/labels/:id
 POST   /api/modules         {project_id, name, description?}

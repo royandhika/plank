@@ -2,106 +2,111 @@
   {
     "feature": "First-run setup view",
     "pass": true,
-    "notes": "Temp bare-metal server at :4183 with a fresh PLANK_STORE (legacy OPENBOARD_STORE accepted) rendered the “Set up Plank” card (username, display name, password) at 1440x900. Screenshot: 01-setup.png. Temp server killed afterward; Docker volume untouched. Older notes said “Set up MyBoard” — same screen, renamed."
+    "notes": "Temp bare-metal server with a fresh PLANK_STORE rendered the “Set up Plank” card (username, display name, password) at 1440x900. Screenshot: 01-setup.png (retaken 2026-12-07). Temp server killed afterward; Docker volume untouched."
   },
   {
     "feature": "Login view (logged out)",
     "pass": true,
-    "notes": "Fresh incognito context on Docker app :4173 rendered the “Sign in” card with username/password and welcome-back copy, no app shell leak. Screenshot: 02-login.png."
+    "notes": "Fresh context with one user existing rendered the “Sign in” card with username/password and welcome-back copy, no app shell leak. Screenshot: 02-login.png (retaken 2026-12-07)."
   },
   {
     "feature": "UI login and first-run setup submit (was: /api/api/auth/* double-prefix bug — FOUND & FIXED)",
     "pass": true,
-    "notes": "Historical failure, now fixed and re-verified. postJson() in openboard-web/public/app.js prepends '/api', but renderAuth passed paths that already started with '/api' ('/api/auth/register' / '/api/auth/login'), causing POST /api/api/auth/* -> 401 {error:'Login required.'}. Fix: call postJson('/auth/register') / postJson('/auth/login'). Verified with a real headless-Chromium UI login against the fixed build (zero page errors); current test.sh login/register checks also pass. Kept here as found-&-fixed history; see docs/PRODUCT.md §6."
+    "notes": "Historical failure, now fixed and re-verified. postJson() prepends '/api', but renderAuth passed paths that already started with '/api', causing POST /api/api/auth/* -> 401. Fix: call postJson('/auth/register') / postJson('/auth/login'). Verified with headless-Chromium UI login (zero page errors); test.sh login/register also pass. Kept as history; see docs/PRODUCT.md §6."
   },
   {
     "feature": "Admin session / shell boot",
     "pass": true,
-    "notes": "API-issued plank_session cookie (legacy mb_session accepted) booted the admin UI: 5 sample projects in sidebar, Home, Archive, Users, Import/Export, Search and New item controls. This verifies the rest of the app independently of the (now-fixed) auth form bug."
+    "notes": "API-issued plank_session cookie booted the admin UI: 5 projects, My Board, Timeline, Archive, Users, Import/Export, Search and New item, BETA tape. Sidebar Home is now My Board."
   },
   {
     "feature": "Board / kanban",
     "pass": true,
-    "notes": "OpenBoard App board rendered 5 lanes and 22 cards (56 tasks exist across 5 projects). OB-12 “Smooth drop animation on the board” shows Bob's assignee circle (BO), start–due line “2026-11-28 – 2026-12-02” with overdue styling, label/module chips, and 👁 2 watcher count. Screenshot: 03-board.png."
+    "notes": "OB board rendered 4 lanes (Backlog 6, To Do 5, In Progress 2, Review 2) and 15 active cards (7 done auto-archived under Done == Archive, Done lane hidden). OB-12 shows Bob circle (BO), start–due 2026-11-28 – 2026-12-02 overdue, chips, 👁 2. Custom Review lane shows edit/delete; defaults protected. Screenshot: 03-board.png (retaken 2026-12-07)."
   },
   {
     "feature": "Appearance: light mode",
     "pass": true,
-    "notes": "Default/system light rendering captured on the board, list, inspectors, overview, modules, labels, archive and users views (03-board.png etc.). Theme control at bottom-left is functional."
+    "notes": "Default light rendering captured across board, list, inspectors, overview, modules, labels, archive, timeline, users. Screenshot: 03-board.png etc. (retaken 2026-12-07)."
   },
   {
     "feature": "Appearance: dark mode",
     "pass": true,
-    "notes": "Theme button cycled system -> dark; body.dark applied and sidebar/board/cards/panel recolored. Screenshot: 04-board-dark.png. Cycling once more returned to light."
+    "notes": "Theme via plank-dark; body.dark applied and surfaces recolored. Screenshot: 04-board-dark.png (retaken 2026-12-07)."
   },
   {
     "feature": "List view",
     "pass": true,
-    "notes": "List tab rendered all 22 project tasks as a table with ID, Title, Owner, Lane, Type, Priority, Start, Due and Labels. OB-12 is present with Bob owner badge and 2026-11-28 / 2026-12-02 dates. Screenshot: 05-list.png."
+    "notes": "List tab rendered 15 active OB tasks in the shared table (ID, Title, Owner, Lane, Type, Priority, Start, Due, Labels). OB-12 present with BO badge and 2026-11-28 / 2026-12-02. Screenshot: 05-list.png (retaken 2026-12-07)."
   },
   {
     "feature": "Task inspector · Details",
     "pass": true,
-    "notes": "Clicking OB-12 opened the inspector. Editable title, Lane=In Progress, Priority=High, Type=Improvement, Module=Board, Assignee=Bob (@bob), Start date 2026-11-28, Due date 2026-12-02, Watching on with “2 watchers”, label toggles (Feature/Bug/Design/Rust/Docs), notes editor, Archive/Delete actions. Screenshot: 06-inspector-details.png."
+    "notes": "OB-12 inspector: title, Lane=In Progress, Priority=High, Type=Improvement, Module=Board, Assignee=Bob (@bob), Start 2026-11-28, Due 2026-12-02, Watching on (2 watchers), labels, notes, Archive/Delete. Screenshot: 06-inspector-details.png."
   },
   {
     "feature": "Task inspector · Comments",
     "pass": true,
-    "notes": "Comments tab label showed “Comments (2)”; thread had Admin (@admin) “Kicking this off…” and Bob (@bob) “Got it. I will profile requestAnimationFrame…”, both markdown-rendered, plus composer with Post button. Screenshot: 07-inspector-comments.png."
+    "notes": "Comments (2): Admin “Kicking this off…” and Bob “Got it. I will profile requestAnimationFrame…”, markdown-rendered, plus composer. Screenshot: 07-inspector-comments.png."
   },
   {
     "feature": "Task inspector · History",
     "pass": true,
-    "notes": "History tab showed 3 change entries with timestamps: assignee “– → Bob”, start date “– → 2026-11-28”, due date “2026-11-18 → 2026-12-02”. Screenshot: 08-inspector-history.png."
+    "notes": "History shows 3 entries: assignee – → Bob, start date – → 2026-11-28, due date 2026-11-18 → 2026-12-02. Screenshot: 08-inspector-history.png."
   },
   {
-    "feature": "Home (Bob): Assigned to me + Watching",
+    "feature": "My Board (Bob)",
     "pass": true,
-    "notes": "Signed in as bob via API session; Home showed “Assigned to me · 1” and “Watching · 1”, both containing OB-12, plus Overdue (19), Due this week (empty) and In progress (10) groups across all projects. Screenshot: 09-home.png."
+    "notes": "Signed in as bob; My Board shows 4 assigned tasks across Backlog 2 (OB-5, HOME-1), To Do 1 (OB-11), In Progress 1 (OB-12) with Project + Overdue toolbar and 4 items count. No Sections tabs. Screenshot: 09-home.png (retaken 2026-12-07)."
   },
   {
     "feature": "Search palette",
     "pass": true,
-    "notes": "⌘K search opened; typing “assignee:bob” produced 1 grouped result under “OPENBOARD APP · OB” with OB-12, title, Bob badge and lane “In Progress”. Screenshot: 10-search.png."
+    "notes": "⌘K search; “assignee:bob” returns 4 grouped results (OB-12, OB-11, OB-5 + HOME-1) with BO badges and lanes. Screenshot: 10-search.png."
   },
   {
     "feature": "Filter bar",
     "pass": true,
-    "notes": "Set Assignee=Bob, enabled 👁 Watching and ⏱ Overdue; board filtered to exactly the single OB-12 card (Bob assigned + watched by admin + past due) and both toggles showed active state. Filters cleared after test. Screenshot: 11-filters.png."
+    "notes": "Assignee=Bob + Watching + Overdue on the OB board narrows to OB-12 + OB-11 (both Bob, watched, overdue; OB-5 due 2026-12-08 not yet overdue; HOME-1 is another project). Toggles show active state. Screenshot: 11-filters.png."
   },
   {
     "feature": "Project overview",
     "pass": true,
-    "notes": "Overview showed Progress 7/22, In progress 4, Overdue 7, Due this week 0, By-assignee breakdown (Admin 0, Bob 1, Unassigned 21) and label progress (Feature 3/11, Bug 0/1, Design 1/7, Rust 2/5, Docs 1/2). Screenshot: 12-overview.png."
+    "notes": "OB Overview: Progress 7 of 22 done, In progress 4, Overdue 9, Due this week 2 (OB-5, OB-6), By assignee Admin 0 / Bob 3 / Unassigned 12, Labels Feature 3/11, Bug 0/1, Design 1/7, Rust 2/5, Docs 1/2. Screenshot: 12-overview.png."
   },
   {
     "feature": "Modules view",
     "pass": true,
-    "notes": "Modules tab rendered 3 module cards (Board 1/6, Data 2/6, Polish 1/2) with descriptions, progress bars and click-to-filter hint. Screenshot: 13-modules.png."
+    "notes": "3 module cards (Board 1/6, Data 2/6, Polish 1/2) with descriptions, progress bars, click-to-filter. Screenshot: 13-modules.png."
   },
   {
     "feature": "Labels view",
     "pass": true,
-    "notes": "Labels tab rendered 5 project labels (Feature 11, Bug 1, Design 7, Rust 5, Docs 2 items) with color dots, item counts, rename/color/delete controls, plus New label. Screenshot: 13b-labels.png."
+    "notes": "5 labels (Feature 11, Bug 1, Design 7, Rust 5, Docs 2) with dots, counts, rename/color/delete. Screenshot: 13b-labels.png."
   },
   {
     "feature": "Archive view",
     "pass": true,
-    "notes": "Archived one sample task via API (BLOG-1 “Move posts to the new site”); Archive view listed it with project label and working Restore button. Screenshot: 14-archive.png."
+    "notes": "Archive lists 16 auto-archived done tasks in the global table with Project/Assignee/Overdue filters and Restore/Delete (BLOG-1 among them). Screenshot: 14-archive.png (retaken 2026-12-07)."
   },
   {
     "feature": "Users admin panel",
     "pass": true,
-    "notes": "Admin Users view listed admin (admin badge) and bob, plus Add-a-user form (username/display name/password/Create user), Save name, Disable and Reset password controls. Screenshot: 15-users-admin.png."
+    "notes": "Admin Users lists admin (ADMIN) and bob, plus Add-a-user form, Save name, Disable, Reset password. Screenshot: 15-users-admin.png."
   },
   {
     "feature": "Export / import",
     "pass": true,
-    "notes": "UI Export triggered a real download of plank-export.json (format plank v9, legacy openboard accepted on import; 5 projects, 56 tasks, 2 comments, watchers, users, history). No export dialog exists — it is a direct download — so 16-export.png shows the actual downloaded payload header/body. Import was exercised via API with samples/sample-data.json in replace mode: 5 projects / 56 tasks, 0 warnings; existing users kept."
+    "notes": "Export is a direct download of plank-export.json (format plank v9; 5 projects, 56 tasks, 2 comments, watchers, users, history). 16-export.png shows the payload header/body. Import via API with sample-data.json replace: 5/56, 0 warnings; users kept."
+  },
+  {
+    "feature": "Timeline + drag + shortcuts",
+    "pass": true,
+    "notes": "Timeline 2026-11-30 → 2026-12-27 shows 15 scheduled (OB 7, WEB 3, HOME 2, JP 2, BLOG 1) + 9 unscheduled, 5 groups, drag-to-move/edge-resize via PATCH, today line + weekend shading. Screenshots: 19-timeline.png, 17-drag-done.png (tray mid-drag + postcard), 18-shortcuts.png. All retaken 2026-12-07."
   },
   {
     "feature": "Console errors observed",
     "pass": true,
-    "notes": "No pageerror/JS exceptions. Captured: (1) expected 401 on /api/me during fresh unauthenticated boot (setup + login screens); (2) historical 401 on /api/api/auth/register from the now-fixed double-prefix bug above; (3) GET /api/export net::ERR_ABORTED — expected because the click starts an attachment download. No unexpected console errors in logged-in board/list/panel/search/filter/overview/modules/labels/archive/users flows. Re-verified clean after the Plank rename + admin-seed + palette changes (test.sh ALL PASS)."
+    "notes": "No pageerror/JS exceptions. Expected: 401 on /api/me during fresh boot (setup/login discovery); GET /api/export net::ERR_ABORTED (attachment download). No unexpected errors in board/list/panel/search/filter/overview/modules/labels/archive/timeline/users. Re-verified 2026-12-07 (test.sh ALL PASS, cr-e2e.sh ALL CR E2E PASS)."
   }
 ]
