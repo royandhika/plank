@@ -21,6 +21,7 @@ const S = {
   me: null,             // {id,username,display_name,is_admin}
   filters: { label: null, module: null, assignee: '', watching: false, overdue: false },
   timeline: { days: 28, anchor: -7, groupBy: 'project', assignee: '', projectFilter: '', hideDone: false, overdueOnly: false, _scrollLeft: 0 },
+  homeBoard: { mode: 'sections', projectFilter: '', hideDone: true, overdueOnly: false },
   dark: lsGet(LS_DARK, 'ob-dark') || 'system',   // 'system' | '1' (dark) | '0' (light)
   accent: lsGet(LS_ACCENT, 'ob-accent') || 'cyan',
   panelTab: 'details',
@@ -118,16 +119,45 @@ function saveTimeline() {
   } catch { /* ignore */ }
 }
 
+// ---------- home board prefs (persisted) ----------
+
+const HB_KEY = 'plank-home-board';
+function loadHomeBoard() {
+  try {
+    const hb = JSON.parse(lsGet(HB_KEY, 'ob-home-board') || '{}');
+    if (hb.mode === 'sections' || hb.mode === 'board') S.homeBoard.mode = hb.mode;
+    if (typeof hb.projectFilter === 'string') S.homeBoard.projectFilter = hb.projectFilter;
+    if (typeof hb.hideDone === 'boolean') S.homeBoard.hideDone = hb.hideDone;
+    if (typeof hb.overdueOnly === 'boolean') S.homeBoard.overdueOnly = hb.overdueOnly;
+  } catch { /* ignore */ }
+}
+function saveHomeBoard() {
+  try {
+    localStorage.setItem(HB_KEY, JSON.stringify({
+      mode: S.homeBoard.mode,
+      projectFilter: S.homeBoard.projectFilter,
+      hideDone: S.homeBoard.hideDone,
+      overdueOnly: S.homeBoard.overdueOnly,
+    }));
+    localStorage.removeItem('ob-home-board');
+  } catch { /* ignore */ }
+}
+
 // ---------- nav (persisted: view + project across reloads) ----------
 
 const NAV_KEY = 'plank-nav';
-const RESTORABLE_VIEWS = ['home', 'timeline', 'archive', 'users', 'overview', 'board', 'list', 'modules', 'labels'];
+const RESTORABLE_VIEWS = ['home', 'myboard', 'timeline', 'archive', 'users', 'overview', 'board', 'list', 'modules', 'labels'];
 function saveNav() {
   if (!S.me) return;
   try {
     localStorage.setItem(NAV_KEY, JSON.stringify({ view: S.view, projectId: S.projectId }));
     localStorage.removeItem('ob-nav');
   } catch { /* ignore */ }
+}
+function goLastHome() {
+  S.projectId = null;
+  S.view = (S.homeBoard.mode === 'board') ? 'myboard' : 'home';
+  render();
 }
 function restoreNav() {
   S.view = 'home';
@@ -136,7 +166,9 @@ function restoreNav() {
     if (RESTORABLE_VIEWS.includes(n.view)) S.view = n.view;
     if (typeof n.projectId === 'string') S.projectId = n.projectId;
     if (S.view === 'users' && !(S.me && S.me.is_admin)) S.view = 'home';
-    if (['home', 'timeline', 'archive', 'users'].includes(S.view)) S.projectId = null;
+    if (['home', 'myboard', 'timeline', 'archive', 'users'].includes(S.view)) S.projectId = null;
+    // Migrate pre-tab prefs: Home used S.homeBoard.mode='board' with view='home'.
+    if (S.view === 'home' && S.homeBoard && S.homeBoard.mode === 'board') S.view = 'myboard';
   } catch { /* ignore */ }
 }
 
@@ -283,7 +315,7 @@ function renderSidebar() {
     btn.onclick = () => selectProject(p.id);
     list.appendChild(btn);
   }
-  $('#btn-home').classList.toggle('active', S.projectId === null && S.view === 'home');
+  $('#btn-home').classList.toggle('active', S.projectId === null && (S.view === 'home' || S.view === 'myboard'));
   const tl = $('#btn-timeline');
   if (tl) tl.classList.toggle('active', S.view === 'timeline');
   const ub = $('#btn-users');
@@ -295,11 +327,29 @@ function projectIconOf(p) { return ICON_EMOJI[p.icon] || (p.icon && p.icon.lengt
 function renderTabs() {
   const tabs = $('#tabs');
   tabs.innerHTML = '';
-  if (!project() || S.view === 'users') return;
-  for (const [key, label] of [['overview', 'Overview'], ['board', 'Board'], ['list', 'List'], ['modules', 'Modules'], ['labels', 'Labels']]) {
-    const btn = el('button', 'tab' + (S.view === key ? ' active' : ''), label);
-    btn.onclick = () => { S.view = key; render(); };
-    tabs.appendChild(btn);
+  if (S.view === 'users') return;
+  if (project()) {
+    for (const [key, label] of [['overview', 'Overview'], ['board', 'Board'], ['list', 'List'], ['modules', 'Modules'], ['labels', 'Labels']]) {
+      const btn = el('button', 'tab' + (S.view === key ? ' active' : ''), label);
+      btn.onclick = () => { S.view = key; render(); };
+      tabs.appendChild(btn);
+    }
+    return;
+  }
+  // Global Home: Sections | My Board as top-header tabs (same pattern as project tabs).
+  if (S.projectId === null && (S.view === 'home' || S.view === 'myboard')) {
+    for (const [key, label] of [['home', 'Sections'], ['myboard', 'My Board']]) {
+      const btn = el('button', 'tab' + (S.view === key ? ' active' : ''), label);
+      btn.onclick = () => {
+        S.view = key;
+        S.projectId = null;
+        // Keep legacy prefs in sync (old clients read homeBoard.mode).
+        S.homeBoard.mode = (key === 'myboard') ? 'board' : 'sections';
+        saveHomeBoard();
+        render();
+      };
+      tabs.appendChild(btn);
+    }
   }
 }
 
@@ -366,11 +416,12 @@ function render() {
 function renderContent() {
   const content = $('#content');
   content.innerHTML = '';
-  if (S.view === 'home') return renderHome(content);
+  if (S.view === 'home') { S.projectId = null; return renderHome(content); }
+  if (S.view === 'myboard') { S.projectId = null; return renderHome(content); }
   if (S.view === 'timeline') { S.projectId = null; return renderTimeline(content); }
   if (S.view === 'archive') return renderArchive(content);
   if (S.view === 'users') return renderUsers(content);
-  if (!project()) { S.projectId = null; S.view = 'home'; return renderHome(content); }
+  if (!project()) { S.projectId = null; S.view = (S.homeBoard.mode === 'board') ? 'myboard' : 'home'; return renderHome(content); }
   if (S.view === 'overview') return renderOverview(content);
   if (S.view === 'board') return renderBoard(content);
   if (S.view === 'list') return renderList(content);
@@ -945,6 +996,19 @@ function miniRow(t, showProject) {
 }
 
 function renderHome(content) {
+  if (!S.me) return emptyState(content, 'Sign in to see your board', 'Log in to see the work assigned to you.');
+  // S.view is the source of truth now ('home' = Sections, 'myboard' = My Board).
+  // Keep S.homeBoard.mode in sync for legacy prefs/back-compat.
+  const mode = (S.view === 'myboard') ? 'board' : 'sections';
+  if (S.homeBoard.mode !== mode) { S.homeBoard.mode = mode; saveHomeBoard(); }
+  if (mode === 'board') {
+    content.appendChild(renderHomeToolbar());
+    return renderHomeBoard(content);
+  }
+  return renderHomeSections(content);
+}
+
+function renderHomeSections(content) {
   const all = S.data.tasks.filter(t => !t.archived_at);
   const open = all.filter(t => t.status !== 'done');
   const me = S.me ? S.me.id : null;
@@ -969,6 +1033,154 @@ function renderHome(content) {
     grid.appendChild(card);
   }
   content.appendChild(grid);
+}
+
+// ---------- home: my board (all projects, unified statuses) ----------
+
+const HOME_COLUMNS = [['backlog', 'Backlog'], ['todo', 'To Do'], ['doing', 'Doing'], ['done', 'Done']];
+const HOME_PRIO_RANK = { urgent: 0, high: 1, medium: 2, low: 3, none: 4 };
+
+function renderHomeToolbar() {
+  const hb = S.homeBoard;
+  const bar = el('div', 'toolbar-row home-board-toolbar');
+
+  const field = el('label', 'filter-field');
+  field.appendChild(el('span', 'filter-label', 'Project'));
+  const sel = document.createElement('select');
+  const opts = [['', 'All projects'], ...activeProjects().map(p => [p.id, `${projectIconOf(p)} ${p.name}`])];
+  for (const [value, text] of opts) { const o = el('option', null, text); o.value = value; sel.appendChild(o); }
+  sel.value = hb.projectFilter;
+  sel.onchange = () => { hb.projectFilter = sel.value; saveHomeBoard(); render(); };
+  field.appendChild(sel);
+  bar.appendChild(field);
+
+  const doneBtn = el('button', 'ghost-btn toggle' + (hb.hideDone ? ' on' : ''), 'Hide done');
+  doneBtn.onclick = () => { hb.hideDone = !hb.hideDone; saveHomeBoard(); render(); };
+  bar.appendChild(doneBtn);
+
+  const overBtn = el('button', 'ghost-btn toggle' + (hb.overdueOnly ? ' on' : ''), 'Overdue');
+  overBtn.onclick = () => { hb.overdueOnly = !hb.overdueOnly; saveHomeBoard(); render(); };
+  bar.appendChild(overBtn);
+
+  bar.appendChild(el('span', 'myboard-count', `${homeBoardTasks().length} items`));
+
+  return bar;
+}
+
+function homeBoardTasks() {
+  const hb = S.homeBoard;
+  const today = todayStr();
+  let tasks = S.data.tasks.filter(t => !t.archived_at && S.me && t.assignee_id === S.me.id);
+  if (hb.projectFilter) tasks = tasks.filter(t => t.project_id === hb.projectFilter);
+  if (hb.hideDone) tasks = tasks.filter(t => t.status !== 'done');
+  if (hb.overdueOnly) tasks = tasks.filter(t => t.due_date && t.due_date < today && t.status !== 'done');
+  return tasks;
+}
+
+function homeBoardSort(a, b) {
+  const today = todayStr();
+  const aOverdue = a.due_date && a.due_date < today && a.status !== 'done' ? 0 : 1;
+  const bOverdue = b.due_date && b.due_date < today && b.status !== 'done' ? 0 : 1;
+  if (aOverdue !== bOverdue) return aOverdue - bOverdue;
+  if (a.due_date !== b.due_date) {
+    if (!a.due_date) return 1;
+    if (!b.due_date) return -1;
+    return a.due_date < b.due_date ? -1 : 1;
+  }
+  const aPrio = HOME_PRIO_RANK[a.priority] ?? 4;
+  const bPrio = HOME_PRIO_RANK[b.priority] ?? 4;
+  if (aPrio !== bPrio) return aPrio - bPrio;
+  return (b.created_at || 0) - (a.created_at || 0);
+}
+
+function homeBoardCard(t) {
+  const wrap = el('div', 'home-board-card');
+
+  const project = S.data.projects.find(p => p.id === t.project_id);
+  const lane = S.data.lanes.find(l => l.id === t.lane_id);
+  const ctx = el('div', 'global-card-project');
+  const dot = el('span', 'project-dot');
+  dot.style.background = (project && COLOR_TOKENS[project.color]) || 'var(--accent)';
+  ctx.appendChild(dot);
+  ctx.appendChild(el('span', 'card-id', taskDisplayId(t)));
+  ctx.appendChild(el('span', 'project-name', project ? project.name : 'Unknown project'));
+  if (lane) ctx.appendChild(el('span', 'lane-name', `· ${lane.name}`));
+  wrap.appendChild(ctx);
+
+  wrap.appendChild(cardNode(t));
+  return wrap;
+}
+
+function bindHomeColumnDrop(laneEl, body, status) {
+  body.addEventListener('dragover', e => {
+    e.preventDefault();
+    laneEl.classList.add('drag-over');
+  });
+  body.addEventListener('dragleave', () => laneEl.classList.remove('drag-over'));
+  body.addEventListener('drop', async e => {
+    e.preventDefault();
+    laneEl.classList.remove('drag-over');
+    const tid = e.dataTransfer.getData('text/plain');
+    if (!tid) return;
+    const dragged = taskById(tid);
+    if (!dragged) return;
+
+    const lanes = lanesOf(dragged.project_id);
+    const targetLane = lanes.find(l => l.status === status) || lanes[0];
+    if (!targetLane) return;
+
+    const beforeIds = [...body.querySelectorAll('.card')].map(c => c.dataset.id);
+    const others = [...body.querySelectorAll('.card')].filter(c => c.dataset.id !== tid);
+    let index = others.length;
+    for (let i = 0; i < others.length; i++) {
+      const rect = others[i].getBoundingClientRect();
+      if (e.clientY < rect.top + rect.height / 2) { index = i; break; }
+    }
+
+    // Reorder against every task in the target lane, not just my own cards,
+    // so a drag here never wipes someone else's ordering.
+    const laneTasks = tasksOf(dragged.project_id)
+      .filter(t => t.lane_id === targetLane.id && t.id !== tid)
+      .sort((a, b) => a.sort_order - b.sort_order);
+    const ids = laneTasks.map(t => t.id);
+    const insertAt = Math.min(index, ids.length);
+    ids.splice(insertAt, 0, tid);
+    const samePosition = dragged.lane_id === targetLane.id && beforeIds.indexOf(tid) === insertAt;
+    try {
+      await api('/reorder', { method: 'POST', body: { lane_id: targetLane.id, task_ids: ids } });
+      await refresh();
+      if (!samePosition) toast(`Moved to ${targetLane.name}`);
+    } catch (err) { fail(err); }
+  });
+}
+
+function renderHomeBoard(content) {
+  const tasks = homeBoardTasks();
+  if (!tasks.length) return emptyState(content, 'No items on your board', 'Assign work to yourself, or adjust the filters above.');
+
+  const board = el('div', 'board global-board');
+  for (const [status, label] of HOME_COLUMNS) {
+    const columnTasks = tasks.filter(t => t.status === status).sort(homeBoardSort);
+    const laneEl = el('div', 'lane');
+    laneEl.dataset.status = status;
+
+    const header = el('div', 'lane-header');
+    const dot = el('span', 'lane-status-dot');
+    dot.style.background = STATUS_COLORS[status];
+    header.appendChild(dot);
+    header.appendChild(el('span', 'lane-name', label));
+    header.appendChild(el('span', 'lane-count', columnTasks.length));
+    laneEl.appendChild(header);
+
+    const body = el('div', 'lane-body');
+    for (const t of columnTasks) body.appendChild(homeBoardCard(t));
+    if (!columnTasks.length) body.appendChild(el('div', 'lane-drop-hint', 'Drop items here'));
+    bindHomeColumnDrop(laneEl, body, status);
+    laneEl.appendChild(body);
+    board.appendChild(laneEl);
+  }
+  content.appendChild(board);
+  bindCardDrag();
 }
 
 function renderArchive(content) {
@@ -2378,7 +2590,7 @@ function cycleTheme() {
 function bindEvents() {
   $('#btn-new-project').onclick = openNewProject;
   $('#btn-new-task').onclick = () => openNewTask(null);
-  $('#btn-home').onclick = () => { S.projectId = null; S.view = 'home'; render(); };
+  $('#btn-home').onclick = goLastHome;
   const btl = $('#btn-timeline');
   if (btl) btl.onclick = () => { S.projectId = null; S.view = 'timeline'; render(); };
   $('#btn-archive').onclick = () => { S.projectId = null; S.view = 'archive'; render(); };
@@ -2430,7 +2642,7 @@ function bindEvents() {
     if (mod && e.key.toLowerCase() === 'n') { e.preventDefault(); openNewTask(null); return; }
     if (mod && (e.key === '/' || e.code === 'Slash' || e.code === 'NumpadDivide')) { e.preventDefault(); openNewTask(null); return; }
     if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n') { e.preventDefault(); openNewTask(null); return; }
-    if (mod && e.key === '0') { e.preventDefault(); S.projectId = null; S.view = 'home'; render(); return; }
+    if (mod && e.key === '0') { e.preventDefault(); goLastHome(); return; }
     if (mod && e.key.toLowerCase() === 's') {
       e.preventDefault();
       $('#app').classList.toggle('sidebar-hidden');
@@ -2457,6 +2669,7 @@ function bindEvents() {
   bindEvents();
   loadFilters();
   loadTimeline();
+  loadHomeBoard();
   if (window.matchMedia) {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     if (mq.addEventListener) mq.addEventListener('change', () => { if (S.dark === 'system') applyTheme(); });

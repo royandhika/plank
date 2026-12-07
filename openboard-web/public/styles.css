@@ -142,6 +142,32 @@ input, select, textarea { font: inherit; color: inherit; }
 .app-logo img { width: 62%; height: 62%; object-fit: contain; display: block; }
 .app-name { flex: 1; font-size: 14px; font-weight: 600; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* BETA corner tape — bottom-right diagonal police line */
+.beta-corner {
+  position: fixed;
+  right: -72px;
+  bottom: 38px;
+  width: 250px;
+  transform: rotate(-45deg);
+  background: repeating-linear-gradient(-45deg, #1a1a1a 0 10px, #FFD500 10px 20px);
+  padding: 4px 0;
+  z-index: 200;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0,0,0,.25);
+}
+.beta-corner span {
+  display: block;
+  background: #FFD500;
+  color: #1a1a1a;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: .35em;
+  text-indent: .35em;
+  line-height: 1;
+  padding: 6px 0;
+}
+
 .project-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 8px 0; display: flex; flex-direction: column; gap: 2px; }
 .new-project-btn {
   display: flex; align-items: center; justify-content: center; gap: 8px;
@@ -830,3 +856,100 @@ input, select, textarea { font: inherit; color: inherit; }
 .archive-list .module-card:last-child { border-bottom: none; }
 .archive-list .module-card:hover { background: var(--surface-2); border-color: var(--line); box-shadow: none; }
 .archive-list .module-card h3 { font-size: 13px; font-weight: 500; line-height: 1.4; margin-bottom: 0; color: var(--text); }
+
+/* ---------- Home · My Board (global kanban) ----------
+   Markup contract (public/app.js):
+     #tabs > .tab
+     .home-board-toolbar > controls + .myboard-count
+     .global-board.board > .lane > .lane-header / .lane-body
+       .home-board-card > .global-card-project + .card
+   Reuses .board/.lane/.lane-header/.lane-count/.lane-body/.card/.chip.
+   Colors only via var(--surface-*, --text-*, --line-*, --ctx). */
+
+/* Toolbar above the global board: wraps filters, sticks while scrolling */
+.home-board-toolbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  position: sticky; top: -12px; z-index: 20;
+  margin: 0 0 14px;
+  padding: 12px 0 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.home-board-toolbar select {
+  border: 1px solid var(--line-strong); border-radius: 6px;
+  background: var(--surface); color: var(--text);
+  padding: 8px 12px; font-size: 14px; line-height: 1.4;
+  box-shadow: var(--shadow);
+}
+.home-board-toolbar .myboard-count { margin-left: auto; }
+
+/* Item count pill in the toolbar */
+.myboard-count {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px;
+  background: var(--hover); color: var(--text-2);
+  font-size: 12px; font-weight: 500; line-height: 1.4;
+  white-space: nowrap; flex-shrink: 0;
+}
+.myboard-count::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--ctx); flex-shrink: 0;
+}
+
+/* Global board: equal-width status lanes, scroll sideways when narrow */
+.global-board {
+  display: flex; align-items: flex-start; gap: 16px;
+  min-height: 0; max-width: 100%;
+  overflow-x: auto; overflow-y: hidden;
+  padding-bottom: 6px;
+}
+.global-board .lane {
+  flex: 1 1 280px;
+  min-width: 280px;
+  min-height: 280px;
+  max-height: calc(100vh - 210px);
+}
+.global-board .lane-body { min-height: 96px; }
+/* Keep the existing .lane.drag-over treatment clearly visible in global context */
+.global-board .lane.drag-over {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ctx) 40%, transparent);
+}
+.global-board .lane.drag-over .lane-body { background: transparent; }
+
+/* Project badge line on global cards */
+.global-card-project {
+  display: flex; align-items: center; gap: 6px;
+  min-width: 0;
+  font-size: 12px; line-height: 1.4;
+  color: var(--text-3);
+}
+.global-card-project .project-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  flex-shrink: 0; background: var(--ctx);
+}
+.global-card-project .card-id {
+  font: 600 11px/1.4 var(--mono);
+  letter-spacing: -.01em;
+  color: var(--text-2);
+  flex-shrink: 0;
+}
+.global-card-project .project-name {
+  min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-3);
+}
+.global-card-project .lane-name {
+  margin-left: auto;
+  font-size: 11px; font-weight: 500; line-height: 1.4;
+  color: var(--text-3); white-space: nowrap; flex-shrink: 0;
+}
+
+.home-board-card { display: flex; flex-direction: column; gap: 4px; }
+
+/* Narrow main pane: keep all four columns by scrolling, not squishing */
+@media (max-width: 900px) {
+  .home-board-toolbar { gap: 6px; }
+  .home-board-toolbar .myboard-count { margin-left: 0; }
+  .global-board { gap: 12px; }
+  .global-board .lane { flex: 0 0 280px; }
+}
